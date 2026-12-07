@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RepositorySnapshot",
+  "description": "Common analysis input contract for GitHub pull request snapshots consumed by the Dependency Doctor analysis engine.",
+  "type": "object",
+  "required": [
+    "source",
+    "repository",
+    "pull_request_number",
+    "base_ref",
+    "head_ref",
+    "target_base_ref",
+    "changed_files",
+    "base_files",
+    "head_files",
+    "metadata"
+  ],
+  "properties": {
+    "source": {
+      "type": "string",
+      "const": "github"
+    },
+    "repository": {
+      "type": "string",
+      "description": "Full owner/repository name."
+    },
+    "pull_request_number": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "base_ref": {
+      "type": "string",
+      "description": "Immutable commit SHA used as the comparison base (merge-base SHA when available)."
+    },
+    "head_ref": {
+      "type": "string",
+      "description": "Immutable commit SHA for the pull request head."
+    },
+    "target_base_ref": {
+      "type": "string",
+      "description": "Immutable commit SHA of the target branch at the time of snapshot."
+    },
+    "changed_files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "status"],
+        "properties": {
+          "path": { "type": "string" },
+          "status": { "type": "string" },
+          "previous_path": { "type": ["string", "null"] },
+          "additions": { "type": "integer", "minimum": 0 },
+          "deletions": { "type": "integer", "minimum": 0 },
+          "patch": { "type": ["string", "null"] },
+          "patch_available": { "type": "boolean" }
+        }
+      }
+    },
+    "base_files": {
+      "type": "object",
+      "additionalProperties": { "type": "string" },
+      "description": "Map of POSIX repository-relative paths to UTF-8 source contents at base_ref."
+    },
+    "head_files": {
+      "type": "object",
+      "additionalProperties": { "type": "string" },
+      "description": "Map of POSIX repository-relative paths to UTF-8 source contents at head_ref."
+    },
+    "metadata": {
+      "type": "object",
+      "required": [
+        "total_files",
+        "base_files_count",
+        "head_files_count",
+        "changed_files_count",
+        "snapshot_complete",
+        "warnings"
+      ],
+      "properties": {
+        "total_files": { "type": "integer", "minimum": 0 },
+        "base_files_count": { "type": "integer", "minimum": 0 },
+        "head_files_count": { "type": "integer", "minimum": 0 },
+        "changed_files_count": { "type": "integer", "minimum": 0 },
+        "snapshot_complete": { "type": "boolean" },
+        "comparison_mode": {
+          "type": "string",
+          "enum": ["merge_base", "target_base_fallback"]
+        },
+        "warnings": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "skipped_files": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "repository_size_kb": { "type": ["integer", "null"] },
+        "tree_truncated": { "type": "boolean" },
+        "files_truncated": { "type": "boolean" }
+      }
+    }
+  }
+}
