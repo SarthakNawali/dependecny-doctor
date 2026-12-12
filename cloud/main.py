@@ -25,6 +25,7 @@ from cloud.github.exceptions import (
     GitHubServerError,
     GitHubTimeoutError,
     GitHubValidationError,
+    PullRequestConsistencyError,
 )
 from cloud.github.repository_fetcher import RepositorySizeLimitError
 from cloud.routes import auth_router, health_router, pull_requests_router, repositories_router
@@ -94,6 +95,10 @@ def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(GitHubValidationError)
     async def _gh_validation_handler(_: Request, exc: GitHubValidationError) -> JSONResponse:
         return _error_response(422, "github_validation_error", exc.message)
+
+    @app.exception_handler(PullRequestConsistencyError)
+    async def _pr_consistency_handler(_: Request, exc: PullRequestConsistencyError) -> JSONResponse:
+        return _error_response(409, "pull_request_consistency_error", exc.message)
 
     @app.exception_handler(GitHubTimeoutError)
     async def _gh_timeout_handler(_: Request, exc: GitHubTimeoutError) -> JSONResponse:
