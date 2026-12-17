@@ -72,3 +72,10 @@ class GitHubNetworkError(GitHubError):
 
 class GitHubInstallationError(GitHubError):
     """Raised when a GitHub App installation is invalid, suspended, or revoked."""
+
+
+class PullRequestConsistencyError(GitHubError):
+    """Raised when pull request references change during multi-step retrieval."""
+
+    def __init__(self, message: str, *, detail: str | None = None) -> None:
+        super().__init__(message, status_code=409, detail=detail)

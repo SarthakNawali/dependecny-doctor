@@ -1,4 +1,4 @@
-"""FastAPI routes for GitHub pull requests and analysis source snapshots."""
+"""FastAPI routes for GitHub pull requests, validation, diffs, and snapshots."""
 
 from __future__ import annotations
 
@@ -10,9 +10,12 @@ from pydantic import BaseModel, Field
 from cloud.auth.sessions import UserSession
 from cloud.dependencies import ServiceContainer, get_authenticated_user_session, get_services
 from cloud.github.models import (
+    PullRequestAnalysisInput,
     PullRequestCommitsResult,
+    PullRequestDiffResult,
     PullRequestFilesResult,
     PullRequestInfo,
+    PullRequestValidationResult,
     RepositorySnapshot,
     SnapshotRequest,
 )
@@ -53,6 +56,8 @@ async def list_pull_requests(
     owner: str,
     repo: str,
     state: Literal["open", "closed", "all"] = Query(default="open"),
+    sort: Literal["created", "updated", "popularity", "long-running"] = Query(default="updated"),
+    direction: Literal["asc", "desc"] = Query(default="desc"),
     installation_id: int | None = Query(default=None, gt=0),
     auth: tuple[UserSession, str] = Depends(get_authenticated_user_session),
     services: ServiceContainer = Depends(get_services),
@@ -71,6 +76,8 @@ async def list_pull_requests(
         repo,
         token=token,
         state=state,
+        sort=sort,
+        direction=direction,
     )
     return PullRequestsListResponse(
         pull_requests=pulls,
@@ -156,6 +163,93 @@ async def get_pull_request_commits(
         installation_id=installation_id,
     )
     return await services.pull_request_service.list_pull_request_commits(
+        owner,
+        repo,
+        number,
+        token=token,
+    )
+
+
+@router.get(
+    "/repositories/{owner}/{repo}/pulls/{number}/diff",
+    response_model=PullRequestDiffResult,
+)
+async def get_pull_request_diff(
+    owner: str,
+    repo: str,
+    number: int = Path(gt=0),
+    installation_id: int | None = Query(default=None, gt=0),
+    auth: tuple[UserSession, str] = Depends(get_authenticated_user_session),
+    services: ServiceContainer = Depends(get_services),
+) -> PullRequestDiffResult:
+    """Retrieve consistent commit references and changed-file diff patches for a PR."""
+    session, _ = auth
+    token = await _resolve_repo_token(
+        services=services,
+        session_id=session.session_id,
+        owner=owner,
+        repo=repo,
+        installation_id=installation_id,
+    )
+    return await services.pull_request_service.get_pull_request_diff(
+        owner,
+        repo,
+        number,
+        token=token,
+    )
+
+
+@router.get(
+    "/repositories/{owner}/{repo}/pulls/{number}/validate",
+    response_model=PullRequestValidationResult,
+)
+async def validate_pull_request(
+    owner: str,
+    repo: str,
+    number: int = Path(gt=0),
+    installation_id: int | None = Query(default=None, gt=0),
+    auth: tuple[UserSession, str] = Depends(get_authenticated_user_session),
+    services: ServiceContainer = Depends(get_services),
+) -> PullRequestValidationResult:
+    """Validate pull request completeness, consistency, and merge-base resolution."""
+    session, _ = auth
+    token = await _resolve_repo_token(
+        services=services,
+        session_id=session.session_id,
+        owner=owner,
+        repo=repo,
+        installation_id=installation_id,
+    )
+    return await services.pull_request_service.validate_pull_request(
+        owner,
+        repo,
+        number,
+        token=token,
+    )
+
+
+@router.get(
+    "/repositories/{owner}/{repo}/pulls/{number}/analysis-input",
+    response_model=PullRequestAnalysisInput,
+)
+async def get_pull_request_analysis_input(
+    owner: str,
+    repo: str,
+    number: int = Path(gt=0),
+    installation_id: int | None = Query(default=None, gt=0),
+    auth: tuple[UserSession, str] = Depends(get_authenticated_user_session),
+    services: ServiceContainer = Depends(get_services),
+) -> PullRequestAnalysisInput:
+    """Prepare the normalized intermediate pull request analysis contract."""
+    session, _ = auth
+    token = await _resolve_repo_token(
+        services=services,
+        session_id=session.session_id,
+        owner=owner,
+        repo=repo,
+        installation_id=installation_id,
+    )
+    return await services.pull_request_service.get_pull_request_analysis_input(
         owner,
         repo,
         number,

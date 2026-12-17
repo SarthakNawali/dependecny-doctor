@@ -86,6 +86,27 @@ class RepositoryTree(BaseModel):
     entries: list[TreeEntry] = Field(default_factory=list)
 
 
+class PullRequestAuthor(BaseModel):
+    """Normalized author metadata for a pull request."""
+
+    id: int | None = None
+    login: str
+    avatar_url: str | None = None
+    html_url: str | None = None
+    type: str | None = None
+
+
+class PullRequestReference(BaseModel):
+    """Normalized base or head Git reference for a pull request."""
+
+    ref: str
+    sha: str
+    repo_full_name: str | None = None
+    repo_owner: str | None = None
+    repo_name: str | None = None
+    repo_private: bool | None = None
+
+
 class PullRequestCommit(BaseModel):
     """Normalized commit belonging to a pull request."""
 
@@ -111,29 +132,66 @@ class ChangedFileInfo(BaseModel):
     patch_available: bool = True
 
 
-class PullRequestInfo(BaseModel):
-    """Normalized GitHub pull request metadata."""
+PullRequestChangedFile = ChangedFileInfo
+
+
+class PullRequestSummary(BaseModel):
+    """Lightweight pull request summary returned when listing pull requests."""
 
     number: int
     title: str
     state: str
     merged: bool = False
     draft: bool = False
+    author: PullRequestAuthor | None = None
     author_login: str | None = None
+    base: PullRequestReference
+    head: PullRequestReference
+    base_ref: str
+    base_sha: str
+    head_ref: str
+    head_sha: str
+    is_fork: bool = False
+    html_url: str | None = None
+    created_at: str | None = None
+    updated_at: str | None = None
+
+
+class PullRequestInfo(BaseModel):
+    """Detailed normalized GitHub pull request metadata."""
+
+    number: int
+    title: str
+    body: str | None = None
+    state: str
+    merged: bool = False
+    draft: bool = False
+    author: PullRequestAuthor | None = None
+    author_login: str | None = None
+    base: PullRequestReference | None = None
+    head: PullRequestReference | None = None
     base_ref: str
     base_sha: str
     head_ref: str
     head_sha: str
     merge_base_sha: str | None = None
+    merge_base_resolved: bool = False
     is_fork: bool = False
     head_repo_full_name: str | None = None
     base_repo_full_name: str | None = None
     commits_count: int | None = None
     changed_files_count: int | None = None
+    additions: int | None = None
+    deletions: int | None = None
     html_url: str | None = None
     created_at: str | None = None
     updated_at: str | None = None
+    closed_at: str | None = None
+    merged_at: str | None = None
     warnings: list[str] = Field(default_factory=list)
+
+
+PullRequestDetails = PullRequestInfo
 
 
 class PullRequestFilesResult(BaseModel):
@@ -141,6 +199,7 @@ class PullRequestFilesResult(BaseModel):
 
     files: list[ChangedFileInfo] = Field(default_factory=list)
     truncated: bool = False
+    duplicate_paths_detected: bool = False
     warnings: list[str] = Field(default_factory=list)
 
 
@@ -150,6 +209,104 @@ class PullRequestCommitsResult(BaseModel):
     commits: list[PullRequestCommit] = Field(default_factory=list)
     truncated: bool = False
     warnings: list[str] = Field(default_factory=list)
+
+
+class PullRequestDiffResult(BaseModel):
+    """Normalized pull request diff combining commit references and changed files."""
+
+    repository: str
+    pull_request_number: int
+    target_base_ref: str
+    base_ref: str | None = None
+    head_ref: str
+    merge_base_resolved: bool
+    references_stable: bool
+    files: list[ChangedFileInfo] = Field(default_factory=list)
+    total_additions: int = 0
+    total_deletions: int = 0
+    total_changes: int = 0
+    truncated: bool = False
+    warnings: list[str] = Field(default_factory=list)
+
+
+class PullRequestValidationResult(BaseModel):
+    """Validation report verifying PR integrity, completeness, and consistency."""
+
+    valid: bool
+    repository: str
+    pull_request_number: int
+    state: str
+    draft: bool = False
+    merged: bool = False
+    is_fork: bool = False
+    target_base_ref: str
+    base_ref: str | None = None
+    head_ref: str
+    changed_files_complete: bool
+    commits_complete: bool
+    merge_base_resolved: bool
+    references_stable: bool
+    duplicate_paths_detected: bool = False
+    missing_patches: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    errors: list[str] = Field(default_factory=list)
+
+
+class PullRequestAnalysisHeader(BaseModel):
+    """Pull request header block in the normalized intermediate analysis contract."""
+
+    title: str
+    state: str
+    draft: bool = False
+    base_branch: str
+    head_branch: str
+    author: str | None = None
+
+
+class PullRequestAnalysisSummary(BaseModel):
+    """Counts summary block in the normalized intermediate analysis contract."""
+
+    changed_files: int = 0
+    additions: int = 0
+    deletions: int = 0
+    commits: int = 0
+
+
+class PullRequestAnalysisChangedFile(BaseModel):
+    """Changed file entry in the normalized intermediate analysis contract."""
+
+    path: str
+    previous_path: str | None = None
+    status: str
+    additions: int = 0
+    deletions: int = 0
+    patch: str | None = None
+    patch_available: bool = True
+
+
+class PullRequestAnalysisMetadata(BaseModel):
+    """Validation and completeness metadata for intermediate PR analysis input."""
+
+    changed_files_complete: bool
+    commits_complete: bool
+    merge_base_resolved: bool
+    references_stable: bool
+    warnings: list[str] = Field(default_factory=list)
+
+
+class PullRequestAnalysisInput(BaseModel):
+    """Normalized intermediate PR contract prior to full repository snapshot retrieval."""
+
+    source: Literal["github"] = "github"
+    repository: str
+    pull_request_number: int
+    pull_request: PullRequestAnalysisHeader
+    target_base_ref: str
+    base_ref: str | None = None
+    head_ref: str
+    summary: PullRequestAnalysisSummary
+    changed_files: list[PullRequestAnalysisChangedFile] = Field(default_factory=list)
+    metadata: PullRequestAnalysisMetadata
 
 
 class SnapshotRequest(BaseModel):
