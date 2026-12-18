@@ -119,12 +119,12 @@ class SessionManager:
         session_id = secrets.token_urlsafe(32)
 
         token_expires_at = (
-            now + timedelta(seconds=int(token_expires_in))
+            now + timedelta(seconds=token_expires_in)
             if token_expires_in is not None
             else None
         )
         refresh_expires_at = (
-            now + timedelta(seconds=int(refresh_token_expires_in))
+            now + timedelta(seconds=refresh_token_expires_in)
             if refresh_token_expires_in is not None
             else None
         )
@@ -182,9 +182,9 @@ class SessionManager:
         if refresh_token is not None:
             session.refresh_token = refresh_token
         if token_expires_in is not None:
-            session.token_expires_at = now + timedelta(seconds=int(token_expires_in))
+            session.token_expires_at = now + timedelta(seconds=token_expires_in)
         if refresh_token_expires_in is not None:
-            session.refresh_token_expires_at = now + timedelta(seconds=int(refresh_token_expires_in))
+            session.refresh_token_expires_at = now + timedelta(seconds=refresh_token_expires_in)
         return session
 
     def revoke_session(self, session_id: str | None) -> bool:

@@ -51,7 +51,11 @@ async def _run_smoke_test(owner: str | None, repo: str | None) -> int:
                 items_key="repositories",
                 max_pages=5,
             )
-            repo_names = [r.get("full_name") for r in repos_page.items if isinstance(r, dict)]
+            repo_names = [
+                str(r["full_name"])
+                for r in repos_page.items
+                if isinstance(r, dict) and r.get("full_name")
+            ]
             print(
                 f"[OK] Retrieved {len(repo_names)} authorized repository(ies)"
                 f"{' (truncated)' if repos_page.truncated else ''}: {', '.join(repo_names[:10])}"

@@ -437,7 +437,7 @@ class RepositoryFetcher:
         budget_exceeded = False
 
         for sha, result in zip(blob_sha_list, blob_results):
-            if isinstance(result, Exception):
+            if isinstance(result, BaseException):
                 failed_blob_shas[sha] = str(result)
                 continue
             text, reason = result
@@ -530,7 +530,9 @@ class RepositoryFetcher:
                         )
 
         unique_paths = set(base_files.keys()) | set(head_files.keys())
-        files_truncated = bool(files_result.truncated or base_files_truncated or head_files_truncated)
+        files_truncated = (
+            files_result.truncated or base_files_truncated or head_files_truncated
+        )
         snapshot_complete = not (
             tree_truncated
             or files_truncated
