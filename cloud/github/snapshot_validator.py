@@ -89,7 +89,22 @@ class SnapshotValidator:
                 errors.append(f"Binary null byte detected in {mapping_name}['{path}'].")
 
     @staticmethod
+    def _validate_modified_file(
+        cf,
+        *,
+        snapshot: RepositorySnapshot,
+        warnings: list[str],
+    ) -> None:
+        old_path = cf.previous_path or cf.path
+        skipped = snapshot.metadata.skipped_files
+        if old_path not in snapshot.base_files and old_path not in skipped:
+            warnings.append(f"Modified file '{cf.path}' missing from base_files.")
+        if cf.path not in snapshot.head_files and cf.path not in skipped:
+            warnings.append(f"Modified file '{cf.path}' missing from head_files.")
+
+    @classmethod
     def _validate_single_changed_file(
+        cls,
         cf,
         *,
         snapshot: RepositorySnapshot,
@@ -110,11 +125,7 @@ class SnapshotValidator:
         if cf.status in {"deleted", "removed"} and cf.path in snapshot.head_files:
             errors.append(f"Deleted file '{cf.path}' must not appear in head_files.")
         if cf.status == "modified":
-            old_path = cf.previous_path or cf.path
-            if old_path not in snapshot.base_files and old_path not in snapshot.metadata.skipped_files:
-                warnings.append(f"Modified file '{cf.path}' missing from base_files.")
-            if cf.path not in snapshot.head_files and cf.path not in snapshot.metadata.skipped_files:
-                warnings.append(f"Modified file '{cf.path}' missing from head_files.")
+            cls._validate_modified_file(cf, snapshot=snapshot, warnings=warnings)
 
     @classmethod
     def _validate_changed_files(

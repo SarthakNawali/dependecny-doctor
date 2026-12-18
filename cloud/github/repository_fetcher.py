@@ -774,6 +774,64 @@ class RepositoryFetcher:
                 detail="Base or head commit SHA changed between PR retrieval and snapshot completion.",
             )
 
+    async def _select_base_and_head_entries(
+        self,
+        *,
+        base_tree: RepositoryTree,
+        head_tree: RepositoryTree | None,
+        prioritized_paths: set[str],
+        skipped_files: list[str],
+        excluded_files: list[str],
+        warnings: list[str],
+    ) -> tuple[dict[str, TreeEntry], bool, dict[str, TreeEntry], bool]:
+        max_file_bytes = self._settings.MAX_SOURCE_FILE_SIZE_KB * 1024
+        max_files = self._settings.MAX_SOURCE_FILES
+        base_entries, base_truncated = await self._select_tree_entries(
+            base_tree,
+            prioritized_paths=prioritized_paths,
+            max_files=max_files,
+            max_file_bytes=max_file_bytes,
+            skipped_files=skipped_files,
+            excluded_files=excluded_files,
+            warnings=warnings,
+        )
+        if head_tree is None:
+            return base_entries, base_truncated, {}, False
+        head_entries, head_truncated = await self._select_tree_entries(
+            head_tree,
+            prioritized_paths=prioritized_paths,
+            max_files=max_files,
+            max_file_bytes=max_file_bytes,
+            skipped_files=skipped_files,
+            excluded_files=excluded_files,
+            warnings=warnings,
+        )
+        return base_entries, base_truncated, head_entries, head_truncated
+
+    @staticmethod
+    def _compute_completeness_flags(
+        *,
+        base_tree_truncated: bool,
+        head_tree: RepositoryTree | None,
+        head_tree_failed: bool,
+        base_files_truncated: bool,
+        head_files_truncated: bool,
+        pr_files_truncated: bool,
+        budget_exceeded: bool,
+        content_fetch_errors: int,
+        failed_blob_shas: dict[str, str],
+    ) -> tuple[bool, bool, bool, bool, bool]:
+        tree_truncated = base_tree_truncated or (head_tree is not None and head_tree.truncated)
+        files_truncated = pr_files_truncated or base_files_truncated or head_files_truncated
+        shared_failure = budget_exceeded or content_fetch_errors > 0 or bool(failed_blob_shas)
+        base_complete = not (base_tree_truncated or base_files_truncated or shared_failure)
+        head_truncated = head_tree.truncated if head_tree is not None else True
+        head_complete = not (
+            head_truncated or head_files_truncated or head_tree_failed or shared_failure
+        )
+        snapshot_complete = base_complete and head_complete and not files_truncated and not tree_truncated
+        return tree_truncated, files_truncated, base_complete, head_complete, snapshot_complete
+
     async def _build_snapshot_once(
         self,
         *,
@@ -838,35 +896,20 @@ class RepositoryFetcher:
             inst_token=inst_token,
             warnings=warnings,
         )
-        tree_truncated = base_tree.truncated or bool(head_tree and head_tree.truncated)
 
         skipped_files: list[str] = []
         excluded_files: list[str] = []
         failed_files: list[str] = []
-        max_file_bytes = self._settings.MAX_SOURCE_FILE_SIZE_KB * 1024
-        max_files = self._settings.MAX_SOURCE_FILES
-
-        base_entries, base_files_truncated = await self._select_tree_entries(
-            base_tree,
-            prioritized_paths=prioritized_paths,
-            max_files=max_files,
-            max_file_bytes=max_file_bytes,
-            skipped_files=skipped_files,
-            excluded_files=excluded_files,
-            warnings=warnings,
-        )
-        head_entries: dict[str, TreeEntry] = {}
-        head_files_truncated = False
-        if head_tree is not None:
-            head_entries, head_files_truncated = await self._select_tree_entries(
-                head_tree,
+        base_entries, base_files_truncated, head_entries, head_files_truncated = (
+            await self._select_base_and_head_entries(
+                base_tree=base_tree,
+                head_tree=head_tree,
                 prioritized_paths=prioritized_paths,
-                max_files=max_files,
-                max_file_bytes=max_file_bytes,
                 skipped_files=skipped_files,
                 excluded_files=excluded_files,
                 warnings=warnings,
             )
+        )
 
         semaphore = asyncio.Semaphore(self._concurrency_limit)
         (
@@ -933,32 +976,25 @@ class RepositoryFetcher:
         )
         references_stable = True
 
-        unique_paths = set(base_files.keys()) | set(head_files.keys())
-        files_truncated = (
-            files_result.truncated or base_files_truncated or head_files_truncated
-        )
-        base_complete = not (
-            base_tree.truncated
-            or base_files_truncated
-            or budget_exceeded
-            or content_fetch_errors > 0
-            or bool(failed_blob_shas)
-        )
-        head_complete = not (
-            (head_tree.truncated if head_tree else True)
-            or head_files_truncated
-            or head_tree_failed
-            or budget_exceeded
-            or content_fetch_errors > 0
-            or bool(failed_blob_shas)
-        )
-        snapshot_complete = (
-            base_complete
-            and head_complete
-            and not files_result.truncated
-            and not tree_truncated
+        (
+            tree_truncated,
+            files_truncated,
+            base_complete,
+            head_complete,
+            snapshot_complete,
+        ) = self._compute_completeness_flags(
+            base_tree_truncated=base_tree.truncated,
+            head_tree=head_tree,
+            head_tree_failed=head_tree_failed,
+            base_files_truncated=base_files_truncated,
+            head_files_truncated=head_files_truncated,
+            pr_files_truncated=files_result.truncated,
+            budget_exceeded=budget_exceeded,
+            content_fetch_errors=content_fetch_errors,
+            failed_blob_shas=failed_blob_shas,
         )
 
+        unique_paths = set(base_files.keys()) | set(head_files.keys())
         deduped_skipped = list(dict.fromkeys(skipped_files))
         deduped_excluded = list(dict.fromkeys(excluded_files))
         deduped_failed = list(dict.fromkeys(failed_files))
