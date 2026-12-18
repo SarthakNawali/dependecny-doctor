@@ -18,6 +18,7 @@ from cloud.github.github_api import GitHubAPIClient, PaginatedResult
 from cloud.github.github_auth import GitHubAppAuth
 from cloud.github.installation import InstallationService
 from cloud.github.models import (
+    AnalyzePullRequestRequest,
     BranchInfo,
     ChangedFileInfo,
     GitHubUserInfo,
@@ -42,7 +43,9 @@ from cloud.github.models import (
     RepositoryInfo,
     RepositorySnapshot,
     RepositoryTree,
+    SnapshotBuildResult,
     SnapshotChangedFile,
+    SnapshotDiagnostics,
     SnapshotMetadata,
     SnapshotRequest,
     TreeEntry,
@@ -50,9 +53,15 @@ from cloud.github.models import (
 from cloud.github.pull_requests import PullRequestService
 from cloud.github.repositories import RepositoryService
 from cloud.github.repository_fetcher import RepositoryFetcher, RepositorySizeLimitError
+from cloud.github.snapshot_validator import (
+    SnapshotValidationError,
+    SnapshotValidationReport,
+    SnapshotValidator,
+)
 from cloud.github.token_manager import InstallationTokenManager
 
 __all__ = [
+    "AnalyzePullRequestRequest",
     "BranchInfo",
     "ChangedFileInfo",
     "GitHubAPIClient",
@@ -98,8 +107,13 @@ __all__ = [
     "RepositorySizeLimitError",
     "RepositorySnapshot",
     "RepositoryTree",
+    "SnapshotBuildResult",
     "SnapshotChangedFile",
+    "SnapshotDiagnostics",
     "SnapshotMetadata",
     "SnapshotRequest",
+    "SnapshotValidationError",
+    "SnapshotValidationReport",
+    "SnapshotValidator",
     "TreeEntry",
 ]

@@ -4,13 +4,17 @@ from __future__ import annotations
 
 from typing import Any
 
-from cloud.github.exceptions import GitHubInstallationError, GitHubPermissionError
+from cloud.github.exceptions import (
+    GitHubInstallationError,
+    GitHubPermissionError,
+    GitHubValidationError,
+)
 from cloud.github.github_api import GitHubAPIClient
 from cloud.github.installation import InstallationService, normalize_repository
 from cloud.github.models import BranchInfo, RepositoryInfo, RepositoryTree, TreeEntry
 from cloud.github.token_manager import InstallationTokenManager
 from cloud.utils.logger import get_logger
-from cloud.utils.security import validate_github_identifier
+from cloud.utils.security import sanitize_repo_path, validate_github_identifier
 
 logger = get_logger(__name__)
 
@@ -204,6 +208,28 @@ class RepositoryService:
         )
         return repository.default_branch
 
+    async def get_commit_tree_sha(
+        self,
+        owner: str,
+        repo: str,
+        commit_sha: str,
+        *,
+        token: str,
+    ) -> str:
+        """Resolve the Git tree SHA associated with an immutable commit SHA."""
+        clean_owner = validate_github_identifier(owner, kind="owner")
+        clean_repo = validate_github_identifier(repo, kind="repository")
+        raw = await self._api_client.get(
+            f"/repos/{clean_owner}/{clean_repo}/git/commits/{commit_sha}",
+            token=token,
+        )
+        tree_sha = ((raw.get("tree") or {}).get("sha")) if isinstance(raw, dict) else None
+        if not tree_sha:
+            raise GitHubValidationError(
+                f"GitHub commit '{commit_sha}' did not return a valid tree SHA."
+            )
+        return str(tree_sha)
+
     async def get_tree(
         self,
         owner: str,
@@ -223,6 +249,9 @@ class RepositoryService:
             token=token,
             params=params or None,
         )
+        if not isinstance(raw, dict):
+            raise GitHubValidationError("GitHub returned an invalid Git tree payload.")
+
         entries = [
             TreeEntry(
                 path=str(entry["path"]),
@@ -238,4 +267,110 @@ class RepositoryService:
             sha=str(raw.get("sha") or tree_sha),
             truncated=bool(raw.get("truncated", False)),
             entries=entries,
+        )
+
+    async def get_tree_bounded(
+        self,
+        owner: str,
+        repo: str,
+        commit_or_tree_sha: str,
+        *,
+        token: str,
+        excluded_dirs: frozenset[str] = frozenset(),
+        max_entries: int = 20000,
+        max_dir_requests: int = 200,
+    ) -> RepositoryTree:
+        """Retrieve a repository tree with bounded non-recursive fallback if recursive truncates."""
+        tree = await self.get_tree(
+            owner,
+            repo,
+            commit_or_tree_sha,
+            token=token,
+            recursive=True,
+        )
+        if not tree.truncated:
+            if len(tree.entries) > max_entries:
+                return RepositoryTree(
+                    sha=tree.sha,
+                    truncated=True,
+                    entries=tree.entries[:max_entries],
+                )
+            return tree
+
+        # Bounded non-recursive BFS skipping excluded directories (e.g. node_modules, dist).
+        root_tree = await self.get_tree(
+            owner,
+            repo,
+            commit_or_tree_sha,
+            token=token,
+            recursive=False,
+        )
+        if root_tree.truncated or not root_tree.entries:
+            merged_entries = tree.entries or root_tree.entries
+            return RepositoryTree(
+                sha=tree.sha,
+                truncated=True,
+                entries=merged_entries[:max_entries],
+            )
+
+        collected: list[TreeEntry] = []
+        queue: list[tuple[str, str]] = [("", root_tree.sha)]
+        dir_requests = 0
+        bfs_truncated = False
+        first_root_used = False
+
+        while queue:
+            prefix, dir_sha = queue.pop(0)
+            if first_root_used:
+                if dir_requests >= max_dir_requests:
+                    bfs_truncated = True
+                    break
+                dir_requests += 1
+                sub_tree = await self.get_tree(
+                    owner,
+                    repo,
+                    dir_sha,
+                    token=token,
+                    recursive=False,
+                )
+            else:
+                first_root_used = True
+                sub_tree = root_tree
+
+            if sub_tree.truncated:
+                bfs_truncated = True
+
+            for entry in sub_tree.entries:
+                full_path = f"{prefix}/{entry.path}" if prefix else entry.path
+                try:
+                    safe_path = sanitize_repo_path(full_path)
+                except ValueError:
+                    continue
+
+                if entry.type == "tree":
+                    leaf_name = safe_path.rsplit("/", 1)[-1].lower()
+                    if leaf_name not in excluded_dirs:
+                        queue.append((safe_path, entry.sha))
+                    continue
+
+                collected.append(
+                    TreeEntry(
+                        path=safe_path,
+                        mode=entry.mode,
+                        type=entry.type,
+                        sha=entry.sha,
+                        size=entry.size,
+                    )
+                )
+                if len(collected) >= max_entries:
+                    bfs_truncated = True
+                    break
+
+            if bfs_truncated and len(collected) >= max_entries:
+                break
+
+        return RepositoryTree(
+            sha=tree.sha,
+            truncated=bfs_truncated or bool(queue),
+            entries=collected[:max_entries],
         )

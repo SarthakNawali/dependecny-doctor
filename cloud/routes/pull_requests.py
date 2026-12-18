@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Path, Query
+from fastapi import APIRouter, Depends, Path, Query, Response
 from pydantic import BaseModel, Field
 
 from cloud.auth.sessions import UserSession
 from cloud.dependencies import ServiceContainer, get_authenticated_user_session, get_services
 from cloud.github.models import (
+    AnalyzePullRequestRequest,
     PullRequestAnalysisInput,
     PullRequestCommitsResult,
     PullRequestDiffResult,
@@ -260,15 +261,45 @@ async def get_pull_request_analysis_input(
 @router.post("/snapshot", response_model=RepositorySnapshot)
 async def create_pull_request_snapshot(
     payload: SnapshotRequest,
+    response: Response,
     auth: tuple[UserSession, str] = Depends(get_authenticated_user_session),
     services: ServiceContainer = Depends(get_services),
 ) -> RepositorySnapshot:
     """Retrieve base and head source snapshots for a pull request."""
     _, user_token = auth
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
     return await services.repository_fetcher.fetch_pr_snapshot(
         installation_id=payload.installation_id,
         owner=payload.owner,
         repository=payload.repository,
         pull_request_number=payload.pull_request_number,
         user_token=user_token,
+        allow_target_base_fallback=payload.allow_target_base_fallback,
+    )
+
+
+@router.post("/analyze")
+async def analyze_github_pull_request(
+    payload: AnalyzePullRequestRequest,
+    response: Response,
+    auth: tuple[UserSession, str] = Depends(get_authenticated_user_session),
+    services: ServiceContainer = Depends(get_services),
+) -> dict[str, Any]:
+    """Generate a validated GitHub PR snapshot and execute core static impact analysis."""
+    _, user_token = auth
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+    snapshot = await services.repository_fetcher.fetch_pr_snapshot(
+        installation_id=payload.installation_id,
+        owner=payload.owner,
+        repository=payload.repository,
+        pull_request_number=payload.pull_request_number,
+        user_token=user_token,
+        allow_target_base_fallback=payload.allow_target_base_fallback,
+    )
+    return await services.analysis_adapter.analyze_snapshot(
+        snapshot,
+        focus=payload.focus,
+        require_complete=True,
     )

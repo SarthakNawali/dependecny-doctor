@@ -1,0 +1,44 @@
+name: Extension Tests
+
+on:
+  push:
+    branches: [main, feature/github-extension]
+    paths:
+      - "extension/**"
+      - ".github/workflows/extension-tests.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "extension/**"
+      - ".github/workflows/extension-tests.yml"
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Check if extension package.json is initialized
+        id: check_ext
+        run: |
+          if [ -s extension/package.json ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Extension package.json is empty; skipping tests until extension setup."
+          fi
+
+      - name: Set up Node.js
+        if: steps.check_ext.outputs.ready == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install and test extension
+        if: steps.check_ext.outputs.ready == 'true'
+        working-directory: extension
+        run: |
+          npm ci
+          npm test --if-present

@@ -28,7 +28,9 @@ from cloud.github.exceptions import (
     PullRequestConsistencyError,
 )
 from cloud.github.repository_fetcher import RepositorySizeLimitError
+from cloud.github.snapshot_validator import SnapshotValidationError
 from cloud.routes import auth_router, health_router, pull_requests_router, repositories_router
+from cloud.services.analysis_adapter import CoreEngineError
 from cloud.utils.logger import configure_logging, get_logger
 from cloud.utils.security import redact_secrets
 
@@ -95,6 +97,14 @@ def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(GitHubValidationError)
     async def _gh_validation_handler(_: Request, exc: GitHubValidationError) -> JSONResponse:
         return _error_response(422, "github_validation_error", exc.message)
+
+    @app.exception_handler(SnapshotValidationError)
+    async def _snapshot_validation_handler(_: Request, exc: SnapshotValidationError) -> JSONResponse:
+        return _error_response(422, "snapshot_validation_error", exc.message)
+
+    @app.exception_handler(CoreEngineError)
+    async def _core_engine_handler(_: Request, exc: CoreEngineError) -> JSONResponse:
+        return _error_response(exc.status_code or 502, "core_engine_error", exc.message)
 
     @app.exception_handler(PullRequestConsistencyError)
     async def _pr_consistency_handler(_: Request, exc: PullRequestConsistencyError) -> JSONResponse:

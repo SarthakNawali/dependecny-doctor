@@ -20,6 +20,26 @@ class HealthResponse(BaseModel):
     oauth_configured: bool
 
 
+class RootResponse(BaseModel):
+    """Sanitized root index response pointing to service endpoints."""
+
+    service: str
+    status: str
+    docs_url: str
+    health_url: str
+
+
+@router.get("/", response_model=RootResponse)
+async def root() -> RootResponse:
+    """Provide a friendly root index pointing to Swagger UI and health checks."""
+    return RootResponse(
+        service="dependency-doctor-cloud",
+        status="ok",
+        docs_url="/docs",
+        health_url="/health",
+    )
+
+
 @router.get("/health", response_model=HealthResponse)
 async def health_check(
     services: ServiceContainer = Depends(get_services),

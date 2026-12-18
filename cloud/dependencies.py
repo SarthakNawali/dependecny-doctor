@@ -17,7 +17,9 @@ from cloud.github.installation import InstallationService
 from cloud.github.pull_requests import PullRequestService
 from cloud.github.repositories import RepositoryService
 from cloud.github.repository_fetcher import RepositoryFetcher
+from cloud.github.snapshot_validator import SnapshotValidator
 from cloud.github.token_manager import InstallationTokenManager
+from cloud.services.analysis_adapter import AnalysisAdapter
 
 
 @dataclass(slots=True)
@@ -32,6 +34,8 @@ class ServiceContainer:
     repository_service: RepositoryService
     pull_request_service: PullRequestService
     repository_fetcher: RepositoryFetcher
+    snapshot_validator: SnapshotValidator
+    analysis_adapter: AnalysisAdapter
     session_manager: SessionManager
     oauth_service: GitHubOAuthService
     permission_service: PermissionService
@@ -43,6 +47,7 @@ class ServiceContainer:
         settings: Settings | None = None,
         api_transport: httpx.AsyncBaseTransport | None = None,
         oauth_transport: httpx.AsyncBaseTransport | None = None,
+        engine_transport: httpx.AsyncBaseTransport | None = None,
     ) -> ServiceContainer:
         cfg = settings or get_settings()
         api_client = GitHubAPIClient(settings=cfg, transport=api_transport)
@@ -55,6 +60,7 @@ class ServiceContainer:
             token_manager=token_manager,
         )
         pull_request_service = PullRequestService(api_client=api_client)
+        snapshot_validator = SnapshotValidator(settings=cfg)
         repository_fetcher = RepositoryFetcher(
             api_client=api_client,
             installation_service=installation_service,
@@ -62,6 +68,12 @@ class ServiceContainer:
             repository_service=repository_service,
             pull_request_service=pull_request_service,
             settings=cfg,
+            snapshot_validator=snapshot_validator,
+        )
+        analysis_adapter = AnalysisAdapter(
+            settings=cfg,
+            validator=snapshot_validator,
+            transport=engine_transport,
         )
         session_manager = SessionManager(session_expiry_minutes=cfg.SESSION_EXPIRY_MINUTES)
         oauth_service = GitHubOAuthService(
@@ -85,6 +97,8 @@ class ServiceContainer:
             repository_service=repository_service,
             pull_request_service=pull_request_service,
             repository_fetcher=repository_fetcher,
+            snapshot_validator=snapshot_validator,
+            analysis_adapter=analysis_adapter,
             session_manager=session_manager,
             oauth_service=oauth_service,
             permission_service=permission_service,
@@ -92,6 +106,7 @@ class ServiceContainer:
 
     async def close(self) -> None:
         """Close shared HTTPX clients on shutdown."""
+        await self.analysis_adapter.close()
         await self.oauth_service.close()
         await self.api_client.close()
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from cloud.utils.security import validate_github_identifier
 
@@ -312,10 +312,54 @@ class PullRequestAnalysisInput(BaseModel):
 class SnapshotRequest(BaseModel):
     """Request payload for creating a GitHub pull request source snapshot."""
 
-    installation_id: int = Field(gt=0)
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={
+            "example": {
+                "owner": "octocat",
+                "repository": "demo-repo",
+                "pull_request_number": 1,
+            }
+        },
+    )
+
+    installation_id: int | None = Field(default=None, gt=0)
     owner: str = Field(min_length=1, max_length=100)
     repository: str = Field(min_length=1, max_length=100)
     pull_request_number: int = Field(gt=0)
+    allow_target_base_fallback: bool = False
+
+    @field_validator("owner")
+    @classmethod
+    def _validate_owner(cls, value: str) -> str:
+        return validate_github_identifier(value, kind="owner")
+
+    @field_validator("repository")
+    @classmethod
+    def _validate_repository(cls, value: str) -> str:
+        return validate_github_identifier(value, kind="repository")
+
+
+class AnalyzePullRequestRequest(BaseModel):
+    """Request payload for generating a GitHub PR snapshot and running static analysis."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={
+            "example": {
+                "owner": "octocat",
+                "repository": "demo-repo",
+                "pull_request_number": 1,
+            }
+        },
+    )
+
+    installation_id: int | None = Field(default=None, gt=0)
+    owner: str = Field(min_length=1, max_length=100)
+    repository: str = Field(min_length=1, max_length=100)
+    pull_request_number: int = Field(gt=0)
+    focus: str | None = Field(default=None, min_length=1, max_length=500)
+    allow_target_base_fallback: bool = False
 
     @field_validator("owner")
     @classmethod
@@ -369,3 +413,31 @@ class RepositorySnapshot(BaseModel):
     base_files: dict[str, str] = Field(default_factory=dict)
     head_files: dict[str, str] = Field(default_factory=dict)
     metadata: SnapshotMetadata
+
+
+class SnapshotDiagnostics(BaseModel):
+    """Detailed operational metrics and exclusion diagnostics for snapshot builds."""
+
+    installation_id: int
+    pull_request_title: str = ""
+    base_tree_entry_count: int = 0
+    head_tree_entry_count: int = 0
+    base_snapshot_complete: bool = True
+    head_snapshot_complete: bool = True
+    changed_files_complete: bool = True
+    references_stable: bool = True
+    excluded_file_count: int = 0
+    excluded_files: list[str] = Field(default_factory=list)
+    excluded_non_source_changed_files: list[str] = Field(default_factory=list)
+    failed_file_count: int = 0
+    failed_files: list[str] = Field(default_factory=list)
+    downloaded_bytes: int = 0
+    blob_reuse_count: int = 0
+    duration_seconds: float = 0.0
+
+
+class SnapshotBuildResult(BaseModel):
+    """Combined snapshot payload and operational diagnostics."""
+
+    snapshot: RepositorySnapshot
+    diagnostics: SnapshotDiagnostics

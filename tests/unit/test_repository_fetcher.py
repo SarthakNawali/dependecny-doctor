@@ -6,6 +6,11 @@ import httpx
 import pytest
 
 from cloud.config import Settings
+from cloud.github.exceptions import (
+    GitHubPermissionError,
+    GitHubValidationError,
+    PullRequestConsistencyError,
+)
 from cloud.github.github_api import GitHubAPIClient
 from cloud.github.github_auth import GitHubAppAuth
 from cloud.github.installation import InstallationService
@@ -14,6 +19,7 @@ from cloud.github.repositories import RepositoryService
 from cloud.github.repository_fetcher import (
     RepositoryFetcher,
     RepositorySizeLimitError,
+    is_git_lfs_pointer,
     is_relevant_source_file,
 )
 from cloud.github.token_manager import InstallationTokenManager
@@ -35,6 +41,10 @@ def test_file_filtering_includes_ts_js_config_and_excludes_secrets_and_deps() ->
     assert is_relevant_source_file("certs/key.pem") is False
     assert is_relevant_source_file("package-lock.json") is False
     assert is_relevant_source_file("assets/logo.png") is False
+    assert is_relevant_source_file("packages/web/tsconfig.build.json") is True
+    assert is_relevant_source_file("packages/web/package.json") is True
+    assert is_git_lfs_pointer("version https://git-lfs.github.com/spec/v1\noid sha256:abc\n") is True
+    assert is_git_lfs_pointer("export const x = 1;") is False
 
 
 def _build_fetcher(
@@ -350,5 +360,308 @@ async def test_repository_size_limit_rejects_oversized_repo(test_settings: Setti
                 owner="octo",
                 repository="huge-repo",
                 pull_request_number=1,
+                user_token="ghu_user",
+            )
+
+
+@pytest.mark.asyncio
+async def test_bounded_bfs_fallback_skips_symlinks_submodules_lfs_and_non_source_changes(
+    test_settings: Settings,
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/user/installations":
+            return httpx.Response(
+                200,
+                json={
+                    "installations": [
+                        {
+                            "id": 100,
+                            "target_type": "User",
+                            "repository_selection": "all",
+                            "account": {"id": 1, "login": "octo", "type": "User"},
+                        }
+                    ]
+                },
+            )
+        if path == "/user/installations/100/repositories":
+            return httpx.Response(
+                200,
+                json={
+                    "repositories": [
+                        {
+                            "id": 1,
+                            "name": "demo",
+                            "full_name": "octo/demo",
+                            "owner": {"login": "octo"},
+                            "private": False,
+                            "default_branch": "main",
+                            "size": 50,
+                            "html_url": "https://github.com/octo/demo",
+                        }
+                    ]
+                },
+            )
+        if path == "/app/installations/100/access_tokens":
+            return httpx.Response(
+                201,
+                json={"token": "ghs_inst", "expires_at": "2099-01-01T00:00:00Z"},
+            )
+        if path == "/repos/octo/demo/pulls/1":
+            return httpx.Response(
+                200,
+                json={
+                    "number": 1,
+                    "title": "PR with lockfile, symlink, submodule, empty file",
+                    "state": "open",
+                    "changed_files": 2,
+                    "base": {"ref": "main", "sha": "b_sha", "repo": {"full_name": "octo/demo"}},
+                    "head": {"ref": "feat", "sha": "h_sha", "repo": {"full_name": "octo/demo"}},
+                },
+            )
+        if path == "/repos/octo/demo/compare/b_sha...h_sha":
+            return httpx.Response(200, json={"merge_base_commit": {"sha": "mb_sha"}})
+        if path == "/repos/octo/demo/pulls/1/files":
+            return httpx.Response(
+                200,
+                json=[
+                    {"filename": "src/empty.ts", "status": "added", "patch": ""},
+                    {"filename": "package-lock.json", "status": "modified", "patch": "@@"},
+                ],
+            )
+        if path == "/repos/octo/demo/git/trees/mb_sha":
+            if request.url.params.get("recursive") == "1":
+                return httpx.Response(200, json={"sha": "mb_sha", "truncated": True, "tree": []})
+            return httpx.Response(
+                200,
+                json={
+                    "sha": "mb_sha",
+                    "truncated": False,
+                    "tree": [
+                        {"path": "node_modules", "mode": "040000", "type": "tree", "sha": "nm_tree"},
+                        {"path": "src", "mode": "040000", "type": "tree", "sha": "src_tree"},
+                        {"path": "vendor", "mode": "160000", "type": "commit", "sha": "sub_sha"},
+                        {"path": "link.ts", "mode": "120000", "type": "blob", "sha": "blob_sym"},
+                    ],
+                },
+            )
+        if path == "/repos/octo/demo/git/trees/src_tree":
+            return httpx.Response(
+                200,
+                json={
+                    "sha": "src_tree",
+                    "truncated": False,
+                    "tree": [
+                        {"path": "index.ts", "mode": "100644", "type": "blob", "sha": "blob_idx", "size": 20},
+                        {"path": "lfs.ts", "mode": "100644", "type": "blob", "sha": "blob_lfs", "size": 100},
+                    ],
+                },
+            )
+        if path == "/repos/octo/demo/git/trees/h_sha":
+            return httpx.Response(
+                200,
+                json={
+                    "sha": "h_sha",
+                    "truncated": False,
+                    "tree": [
+                        {"path": "src/index.ts", "mode": "100644", "type": "blob", "sha": "blob_idx", "size": 20},
+                        {"path": "src/empty.ts", "mode": "100644", "type": "blob", "sha": "blob_empty", "size": 0},
+                    ],
+                },
+            )
+        if path == "/repos/octo/demo/git/blobs/blob_idx":
+            return httpx.Response(200, json={"encoding": "base64", "content": encode_b64("export const ok = 1;")})
+        if path == "/repos/octo/demo/git/blobs/blob_empty":
+            return httpx.Response(200, json={"encoding": "base64", "content": ""})
+        if path == "/repos/octo/demo/git/blobs/blob_lfs":
+            return httpx.Response(
+                200,
+                json={
+                    "encoding": "base64",
+                    "content": encode_b64("version https://git-lfs.github.com/spec/v1\noid sha256:123\nsize 50\n"),
+                },
+            )
+        return httpx.Response(404, json={"message": "Not Found"})
+
+    client, fetcher = _build_fetcher(test_settings, httpx.MockTransport(handler))
+    async with client:
+        # Omit installation_id to exercise automatic installation resolution
+        build = await fetcher.fetch_pr_snapshot_with_report(
+            owner="octo",
+            repository="demo",
+            pull_request_number=1,
+            user_token="ghu_user",
+        )
+
+    snap = build.snapshot
+    assert build.diagnostics.installation_id == 100
+    assert build.diagnostics.blob_reuse_count >= 1
+    assert "package-lock.json" in build.diagnostics.excluded_non_source_changed_files
+    assert [cf.path for cf in snap.changed_files] == ["src/empty.ts"]
+    assert snap.head_files["src/empty.ts"] == ""
+    assert snap.base_files["src/index.ts"] == "export const ok = 1;"
+    assert "link.ts" not in snap.base_files
+    assert "vendor" not in snap.base_files
+    assert "src/lfs.ts" not in snap.base_files
+    assert "src/lfs.ts" in snap.metadata.skipped_files
+    assert snap.metadata.snapshot_complete is False  # because LFS blob failed
+
+
+@pytest.mark.asyncio
+async def test_missing_merge_base_inaccessible_fork_and_pr_mutation_errors(
+    test_settings: Settings,
+) -> None:
+    def handler_no_mb(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/user/installations":
+            return httpx.Response(
+                200,
+                json={
+                    "installations": [
+                        {
+                            "id": 100,
+                            "target_type": "User",
+                            "repository_selection": "all",
+                            "account": {"id": 1, "login": "octo", "type": "User"},
+                        }
+                    ]
+                },
+            )
+        if path == "/user/installations/100/repositories":
+            return httpx.Response(
+                200,
+                json={
+                    "repositories": [
+                        {
+                            "id": 1,
+                            "name": "demo",
+                            "full_name": "octo/demo",
+                            "owner": {"login": "octo"},
+                            "private": True,
+                            "default_branch": "main",
+                            "size": 50,
+                            "html_url": "https://github.com/octo/demo",
+                        }
+                    ]
+                },
+            )
+        if path == "/app/installations/100/access_tokens":
+            return httpx.Response(
+                201,
+                json={"token": "ghs_inst", "expires_at": "2099-01-01T00:00:00Z"},
+            )
+        if path == "/repos/octo/demo/pulls/9":
+            return httpx.Response(
+                200,
+                json={
+                    "number": 9,
+                    "title": "Fork PR",
+                    "state": "open",
+                    "changed_files": 1,
+                    "base": {"ref": "main", "sha": "b_sha", "repo": {"full_name": "octo/demo"}},
+                    "head": {"ref": "patch", "sha": "fork_sha", "repo": {"full_name": "stranger/demo"}},
+                },
+            )
+        if path == "/repos/octo/demo/compare/b_sha...fork_sha":
+            return httpx.Response(404, json={"message": "Not Found"})
+        if path == "/repos/octo/demo/pulls/9/files":
+            return httpx.Response(200, json=[{"filename": "src/a.ts", "status": "modified", "patch": "@@"}])
+        if path == "/repos/octo/demo/git/trees/b_sha":
+            return httpx.Response(200, json={"sha": "b_sha", "truncated": False, "tree": []})
+        return httpx.Response(404, json={"message": "Not Found"})
+
+    client, fetcher = _build_fetcher(test_settings, httpx.MockTransport(handler_no_mb))
+    async with client:
+        with pytest.raises(GitHubValidationError, match="merge-base"):
+            await fetcher.fetch_pr_snapshot(
+                installation_id=100,
+                owner="octo",
+                repository="demo",
+                pull_request_number=9,
+                user_token="ghu_user",
+            )
+
+        with pytest.raises(GitHubPermissionError, match="Fork pull request"):
+            await fetcher.fetch_pr_snapshot(
+                installation_id=100,
+                owner="octo",
+                repository="demo",
+                pull_request_number=9,
+                user_token="ghu_user",
+                allow_target_base_fallback=True,
+            )
+
+    # Test PR commit SHA mutation mid-snapshot raises PullRequestConsistencyError
+    pr_reads = 0
+
+    def handler_mutating(request: httpx.Request) -> httpx.Response:
+        nonlocal pr_reads
+        path = request.url.path
+        if path == "/user/installations":
+            return httpx.Response(
+                200,
+                json={
+                    "installations": [
+                        {
+                            "id": 100,
+                            "target_type": "User",
+                            "repository_selection": "all",
+                            "account": {"id": 1, "login": "octo", "type": "User"},
+                        }
+                    ]
+                },
+            )
+        if path == "/user/installations/100/repositories":
+            return httpx.Response(
+                200,
+                json={
+                    "repositories": [
+                        {
+                            "id": 1,
+                            "name": "demo",
+                            "full_name": "octo/demo",
+                            "owner": {"login": "octo"},
+                            "private": False,
+                            "default_branch": "main",
+                            "size": 50,
+                            "html_url": "https://github.com/octo/demo",
+                        }
+                    ]
+                },
+            )
+        if path == "/app/installations/100/access_tokens":
+            return httpx.Response(
+                201,
+                json={"token": "ghs_inst", "expires_at": "2099-01-01T00:00:00Z"},
+            )
+        if path == "/repos/octo/demo/pulls/3":
+            pr_reads += 1
+            return httpx.Response(
+                200,
+                json={
+                    "number": 3,
+                    "title": "Mutating PR",
+                    "state": "open",
+                    "changed_files": 0,
+                    "base": {"ref": "main", "sha": "b_sha", "repo": {"full_name": "octo/demo"}},
+                    "head": {"ref": "feat", "sha": f"h_sha_{pr_reads}", "repo": {"full_name": "octo/demo"}},
+                },
+            )
+        if path.startswith("/repos/octo/demo/compare/"):
+            return httpx.Response(200, json={"merge_base_commit": {"sha": "mb_sha"}})
+        if path == "/repos/octo/demo/pulls/3/files":
+            return httpx.Response(200, json=[])
+        if path.startswith("/repos/octo/demo/git/trees/"):
+            return httpx.Response(200, json={"sha": "t", "truncated": False, "tree": []})
+        return httpx.Response(404)
+
+    client2, fetcher2 = _build_fetcher(test_settings, httpx.MockTransport(handler_mutating))
+    async with client2:
+        with pytest.raises(PullRequestConsistencyError):
+            await fetcher2.fetch_pr_snapshot(
+                installation_id=100,
+                owner="octo",
+                repository="demo",
+                pull_request_number=3,
                 user_token="ghu_user",
             )
