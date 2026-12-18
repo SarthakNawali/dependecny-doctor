@@ -101,3 +101,53 @@ lockfiles. It skips symlinks, binary or invalid UTF-8 content and files larger
 than 1 MiB by default. Pass `max_file_bytes` to change the limit. Resolve
 merge conflicts before scanning. Permission-only edits are outside the source
 comparison. An unstaged move appears as a deletion and an untracked addition.
+
+## Parse TypeScript and JavaScript
+
+Install the updated dependencies in the active virtual environment. To
+inspect the demo's working tree, run these commands from the project root.
+
+```sh
+python -m pip install -r requirements-dev.txt
+demo=$(python scripts/create_demo.py)
+python -m backend.core.parser "$demo" --revision head
+```
+
+Use `--revision base` for HEAD, `--revision index` for the staged version,
+or `--revision head` (the default) for the working tree. The names match
+the snapshot fields. The CLI prints JSON with snapshot metadata and a
+`files` map. Check both `metadata.warnings` and each file's `diagnostics`
+before relying on the result.
+
+The Python API accepts a file map from either a local or a GitHub snapshot.
+
+```python
+from backend.core.parser import parse_ast, parse_files
+
+files = {
+    "src/id.ts": "export function id(x: number) { return x }",
+    "src/main.ts": "import {id as getId} from './id'; getId(1);",
+}
+tree = parse_ast("src/main.ts", files["src/main.ts"])
+print(tree.root_node)
+parsed = parse_files(files)
+assert parsed["src/main.ts"].dependencies == ["src/id.ts"]
+print(parsed["src/main.ts"].model_dump_json(indent=2))
+```
+
+- Tree-sitter parses TS, TSX, MTS, CTS, JS, JSX, MJS and CJS. JSON files
+  can be dependencies but have no syntax report.
+- Imports include static declarations, re-exports, direct `require()` and
+  `import()` calls. The resolver checks only snapshot paths, including
+  extensionless files, directory indexes and TypeScript equivalents of JS
+  extensions. The dependency list includes type-only imports.
+- Exports identify public and local names, including function and class
+  declarations, aliases, defaults and common top-level CommonJS assignments.
+  Re-exports retain their source. Wildcards are not expanded.
+- References record calls, constructors and property expressions. A method
+  call produces both a call and a property reference. Locations use one-based
+  lines and UTF-8 byte columns, plus zero-based, end-exclusive byte offsets.
+- Syntax errors, missing relative imports and computed module specifiers
+  produce diagnostics while other files continue to parse. Bare packages
+  and path aliases are classified as external. This syntax pass does not
+  run the TypeScript type checker, evaluate code or resolve runtime bindings.
