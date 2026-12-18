@@ -1,0 +1,5 @@
+-r backend/requirements.txt
+-r cloud/requirements.txt
+pytest>=8.4,<10
+pytest-cov>=7,<8
+ruff>=0.14,<1

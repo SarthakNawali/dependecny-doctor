@@ -11,3 +11,7 @@ cloud/.env
 *.pem
 *.key
 node_modules/
+
+.ruff_cache/
+.coverage
+htmlcov/
