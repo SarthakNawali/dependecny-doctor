@@ -41,16 +41,20 @@ def commit(root):
 def test_demo_clean_and_mixed_changes(repo):
     demo = Path(__file__).resolve().parents[2] / "demo-repository"
     copytree(demo / "src", repo / "src")
+    git(repo, "config", "core.autocrlf", "false")
+    for copied in (repo / "src").rglob("*"):
+        if copied.is_file():
+            copied.write_bytes(copied.read_bytes().replace(b"\r\n", b"\n"))
     commit(repo)
     clean = load_local_snapshot(repo)
     assert clean.changed_files == []
     assert clean.metadata.total_files == 6
     auth = repo / "src/auth.ts"
-    original = auth.read_text()
-    auth.write_text(original + "// staged\n")
+    original = auth.read_text(encoding="utf-8")
+    auth.write_text(original + "// staged\n", encoding="utf-8", newline="\n")
     git(repo, "add", "src/auth.ts")
-    auth.write_text(original + "// working\n")
-    (repo / "src/new file.tsx").write_text("export const x = 1;")
+    auth.write_text(original + "// working\n", encoding="utf-8", newline="\n")
+    (repo / "src/new file.tsx").write_text("export const x = 1;", encoding="utf-8", newline="\n")
     status = git(repo, "status", "--porcelain")
     snapshot = load_local_snapshot(repo)
     assert git(repo, "status", "--porcelain") == status
@@ -115,17 +119,18 @@ def test_skips_unsafe_or_unreadable_files_without_false_deletions(repo):
     (repo / "x.ts").write_text("old")
     commit(repo)
     (repo / "x.ts").write_bytes(b"\xff")
-    (repo / "link.ts").symlink_to(repo.parent / "outside")
+    expected_skipped = ["binary.ts", "large.ts", "x.ts"]
+    try:
+        (repo / "link.ts").symlink_to(repo.parent / "outside")
+        expected_skipped = ["binary.ts", "large.ts", "link.ts", "x.ts"]
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != 1314:
+            raise
     (repo / "large.ts").write_bytes(b"x" * 11)
     (repo / "binary.ts").write_bytes(b"\0")
     snapshot = load_local_snapshot(repo, max_file_bytes=10)
     assert not snapshot.metadata.snapshot_complete
-    assert snapshot.metadata.skipped_files == [
-        "binary.ts",
-        "large.ts",
-        "link.ts",
-        "x.ts",
-    ]
+    assert snapshot.metadata.skipped_files == expected_skipped
     assert not snapshot.changed_files
 
 

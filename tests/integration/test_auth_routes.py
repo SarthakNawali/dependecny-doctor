@@ -5,13 +5,25 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from cloud.config import Settings
+from cloud.config import Settings, clear_settings_cache
 from cloud.dependencies import ServiceContainer
 from cloud.main import create_app
 
 
 @pytest.mark.asyncio
-async def test_health_endpoint_without_credentials() -> None:
+async def test_health_endpoint_without_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for env_var in (
+        "GITHUB_APP_ID",
+        "GITHUB_CLIENT_ID",
+        "GITHUB_CLIENT_SECRET",
+        "GITHUB_APP_SLUG",
+        "GITHUB_INSTALLATION_ID",
+        "GITHUB_PRIVATE_KEY_PATH",
+    ):
+        monkeypatch.delenv(env_var, raising=False)
+    clear_settings_cache()
     minimal_settings = Settings(_env_file=None)
     services = ServiceContainer.create(settings=minimal_settings)
     app = create_app(settings=minimal_settings, services=services)
