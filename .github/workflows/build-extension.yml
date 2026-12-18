@@ -1,0 +1,53 @@
+name: Build VS Code Extension
+
+on:
+  push:
+    branches: [main, feature/github-extension]
+    paths:
+      - "extension/**"
+      - ".github/workflows/build-extension.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "extension/**"
+      - ".github/workflows/build-extension.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Check if extension package.json is initialized
+        id: check_ext
+        run: |
+          if [ -s extension/package.json ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Extension package.json is empty; skipping build until extension setup."
+          fi
+
+      - name: Set up Node.js
+        if: steps.check_ext.outputs.ready == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install and build extension
+        if: steps.check_ext.outputs.ready == 'true'
+        working-directory: extension
+        run: |
+          npm ci
+          npm run build --if-present
+
+      - name: Install and build webview
+        if: steps.check_ext.outputs.ready == 'true' && hashFiles('extension/webview/package.json') != ''
+        working-directory: extension/webview
+        run: |
+          if [ -s package.json ]; then
+            npm ci
+            npm run build --if-present
+          fi

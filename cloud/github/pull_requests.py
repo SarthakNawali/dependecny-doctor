@@ -283,6 +283,41 @@ class PullRequestService:
             warnings=warnings,
         )
 
+    @staticmethod
+    def _normalize_changed_file_item(
+        item: dict[str, Any],
+        *,
+        seen_paths: set[str],
+        warnings: list[str],
+    ) -> tuple[ChangedFileInfo, bool]:
+        safe_path = sanitize_repo_path(str(item["filename"]))
+        is_duplicate = safe_path in seen_paths
+        if is_duplicate:
+            warnings.append(f"Duplicate changed-file entry detected for '{safe_path}'.")
+        seen_paths.add(safe_path)
+
+        status = _normalize_file_status(item.get("status"))
+        raw_patch = item.get("patch")
+        patch_available = raw_patch is not None
+        if status in {"added", "modified", "renamed"} and not patch_available:
+            warnings.append(f"Diff patch omitted or truncated by GitHub for '{safe_path}'.")
+
+        previous_path = item.get("previous_filename")
+        return (
+            ChangedFileInfo(
+                path=safe_path,
+                previous_path=sanitize_repo_path(str(previous_path)) if previous_path else None,
+                status=status,
+                additions=int(item.get("additions") or 0),
+                deletions=int(item.get("deletions") or 0),
+                changes=int(item.get("changes") or 0),
+                patch=raw_patch,
+                sha=item.get("sha"),
+                patch_available=patch_available,
+            ),
+            is_duplicate,
+        )
+
     async def list_pull_request_files(
         self,
         owner: str,
@@ -314,34 +349,13 @@ class PullRequestService:
         for item in page_result.items:
             if not isinstance(item, dict) or not item.get("filename"):
                 continue
-            safe_path = sanitize_repo_path(str(item["filename"]))
-            if safe_path in seen_paths:
-                duplicate_paths_detected = True
-                warnings.append(f"Duplicate changed-file entry detected for '{safe_path}'.")
-            seen_paths.add(safe_path)
-
-            status = _normalize_file_status(item.get("status"))
-            raw_patch = item.get("patch")
-            patch_available = raw_patch is not None
-            if status in {"added", "modified", "renamed"} and not patch_available:
-                warnings.append(
-                    f"Diff patch omitted or truncated by GitHub for '{safe_path}'."
-                )
-
-            previous_path = item.get("previous_filename")
-            files.append(
-                ChangedFileInfo(
-                    path=safe_path,
-                    previous_path=sanitize_repo_path(str(previous_path)) if previous_path else None,
-                    status=status,
-                    additions=int(item.get("additions") or 0),
-                    deletions=int(item.get("deletions") or 0),
-                    changes=int(item.get("changes") or 0),
-                    patch=raw_patch,
-                    sha=item.get("sha"),
-                    patch_available=patch_available,
-                )
+            changed, is_dup = self._normalize_changed_file_item(
+                item,
+                seen_paths=seen_paths,
+                warnings=warnings,
             )
+            duplicate_paths_detected = duplicate_paths_detected or is_dup
+            files.append(changed)
 
         if len(files) >= _GITHUB_MAX_PR_FILES:
             truncated = True

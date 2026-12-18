@@ -56,6 +56,73 @@ async def _verify_installation_repo(
     )
 
 
+def _print_pr_summary(pr, files_res) -> None:
+    total_additions = (
+        pr.additions if pr.additions is not None else sum(f.additions for f in files_res.files)
+    )
+    total_deletions = (
+        pr.deletions if pr.deletions is not None else sum(f.deletions for f in files_res.files)
+    )
+    commits_display = pr.commits_count if pr.commits_count is not None else "unknown"
+
+    print(f"PR Number: {pr.number}")
+    print(f"PR Title: {pr.title}")
+    print(f"PR State: {pr.state} (draft={pr.draft}, merged={pr.merged})")
+    print(f"Base Branch: {pr.base_ref}")
+    print(f"Head Branch: {pr.head_ref}")
+    print(f"Target Base SHA: {pr.base_sha}")
+    print(f"Merge Base SHA: {pr.merge_base_sha or 'UNRESOLVED'}")
+    print(f"Head SHA: {pr.head_sha}")
+    print()
+    print(f"Changed Files: {len(files_res.files)}")
+    print(f"Additions: {total_additions}")
+    print(f"Deletions: {total_deletions}")
+    print(f"Commits: {commits_display}")
+    print()
+    print("--- CHANGED FILES ---")
+    print()
+    if not files_res.files:
+        print("(no changed files reported)")
+    for changed in files_res.files:
+        print(f"Filename: {changed.path}")
+        if changed.previous_path:
+            print(f"Previous Filename: {changed.previous_path}")
+        print(f"Status: {changed.status}")
+        print(f"Patch Available: {changed.patch_available}")
+        print()
+
+
+def _print_validation_and_result(validation) -> int:
+    print("--- VALIDATION ---")
+    print()
+    print(f"Changed Files Complete: {validation.changed_files_complete}")
+    print(f"Commits Complete: {validation.commits_complete}")
+    print(f"References Stable: {validation.references_stable}")
+    print(f"Merge Base Resolved: {validation.merge_base_resolved}")
+    for warn in validation.warnings:
+        print(f"Warning: {warn}")
+    for err in validation.errors:
+        print(f"Error: {err}")
+    print()
+
+    if validation.valid and validation.merge_base_resolved:
+        print("Final Result: PASS - Pull request retrieved and validated successfully.")
+        return 0
+    if validation.valid:
+        print("Final Result: PARTIAL - Retrieval succeeded, but merge-base could not be resolved.")
+        return 2
+    print("Final Result: FAIL - Pull request validation detected incomplete or unstable data.")
+    return 2
+
+
+def _print_listing_next_action(pulls, state: str) -> None:
+    if pulls:
+        summary_list = ", ".join(f"#{p.number} ({p.state}: {p.title})" for p in pulls[:10])
+        print(f"{state.capitalize()} pull requests ({len(pulls)}): {summary_list}")
+    else:
+        print(f"{state.capitalize()} pull requests: none (0 found)")
+
+
 async def _run_pr_test(owner: str, repo: str, pr_number: int | None, state: str) -> int:
     _print_header()
     settings = get_settings()
@@ -73,10 +140,8 @@ async def _run_pr_test(owner: str, repo: str, pr_number: int | None, state: str)
         try:
             app_auth.generate_jwt()
             print("[SUCCESS] GitHub authentication")
-
             inst_token = await token_manager.get_token(installation_id)
             print("[SUCCESS] Installation access")
-
             repo_full_name = await _verify_installation_repo(
                 api_client=api_client,
                 inst_token=inst_token,
@@ -94,28 +159,21 @@ async def _run_pr_test(owner: str, repo: str, pr_number: int | None, state: str)
                 token=inst_token,
                 state=state,
             )
-            if pulls:
-                summary_list = ", ".join(f"#{p.number} ({p.state}: {p.title})" for p in pulls[:10])
-                print(f"{state.capitalize()} pull requests ({len(pulls)}): {summary_list}")
-            else:
-                print(f"{state.capitalize()} pull requests: none (0 found)")
-
+            _print_listing_next_action(pulls, state)
             for warn in list_warnings:
                 print(f"[WARNING] {warn}")
 
             if pr_number is None:
+                print()
                 if not pulls:
-                    print()
                     print(
                         "Next Action: Open a pull request on GitHub (for example from "
                         "'test/dependency-doctor' into the default branch), or re-run with "
                         "--state all / --pr <NUMBER>."
                     )
                 else:
-                    first_pr = pulls[0].number
-                    print()
                     print(
-                        f"Next Action: Inspect a pull request with --pr {first_pr} to validate "
+                        f"Next Action: Inspect a pull request with --pr {pulls[0].number} to validate "
                         "changed files, commits, and merge-base references."
                     )
                 return 0
@@ -141,74 +199,8 @@ async def _run_pr_test(owner: str, repo: str, pr_number: int | None, state: str)
                 pr_number,
                 token=inst_token,
             )
-
-            total_additions = (
-                pr.additions
-                if pr.additions is not None
-                else sum(f.additions for f in files_res.files)
-            )
-            total_deletions = (
-                pr.deletions
-                if pr.deletions is not None
-                else sum(f.deletions for f in files_res.files)
-            )
-            commits_display = (
-                pr.commits_count if pr.commits_count is not None else "unknown"
-            )
-
-            print(f"PR Number: {pr.number}")
-            print(f"PR Title: {pr.title}")
-            print(f"PR State: {pr.state} (draft={pr.draft}, merged={pr.merged})")
-            print(f"Base Branch: {pr.base_ref}")
-            print(f"Head Branch: {pr.head_ref}")
-            print(f"Target Base SHA: {pr.base_sha}")
-            print(f"Merge Base SHA: {pr.merge_base_sha or 'UNRESOLVED'}")
-            print(f"Head SHA: {pr.head_sha}")
-            print()
-            print(f"Changed Files: {len(files_res.files)}")
-            print(f"Additions: {total_additions}")
-            print(f"Deletions: {total_deletions}")
-            print(f"Commits: {commits_display}")
-            print()
-            print("--- CHANGED FILES ---")
-            print()
-            if not files_res.files:
-                print("(no changed files reported)")
-            for changed in files_res.files:
-                print(f"Filename: {changed.path}")
-                if changed.previous_path:
-                    print(f"Previous Filename: {changed.previous_path}")
-                print(f"Status: {changed.status}")
-                print(f"Patch Available: {changed.patch_available}")
-                print()
-
-            print("--- VALIDATION ---")
-            print()
-            print(f"Changed Files Complete: {validation.changed_files_complete}")
-            print(f"Commits Complete: {validation.commits_complete}")
-            print(f"References Stable: {validation.references_stable}")
-            print(f"Merge Base Resolved: {validation.merge_base_resolved}")
-            if validation.warnings:
-                for warn in validation.warnings:
-                    print(f"Warning: {warn}")
-            if validation.errors:
-                for err in validation.errors:
-                    print(f"Error: {err}")
-            print()
-
-            if validation.valid and validation.merge_base_resolved:
-                print("Final Result: PASS - Pull request retrieved and validated successfully.")
-                return 0
-
-            if validation.valid and not validation.merge_base_resolved:
-                print(
-                    "Final Result: PARTIAL - Retrieval succeeded, but merge-base could not be resolved."
-                )
-                return 2
-
-            print("Final Result: FAIL - Pull request validation detected incomplete or unstable data.")
-            return 2
-
+            _print_pr_summary(pr, files_res)
+            return _print_validation_and_result(validation)
         except (ConfigurationError, GitHubError, ValueError) as exc:
             print(f"[FAIL] {exc}")
             return 1

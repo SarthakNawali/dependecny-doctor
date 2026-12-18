@@ -66,6 +66,10 @@ class Settings(BaseSettings):
     MAX_REPOSITORY_SIZE_MB: int = Field(default=50, ge=1, le=1000)
     MAX_SOURCE_FILE_SIZE_KB: int = Field(default=512, ge=1, le=10240)
     MAX_SOURCE_FILES: int = Field(default=2000, ge=1, le=50000)
+    MAX_TREE_ENTRIES: int = Field(default=20000, ge=10, le=200000)
+    SNAPSHOT_FETCH_CONCURRENCY: int = Field(default=8, ge=1, le=32)
+    SNAPSHOT_MAX_RETRIES: int = Field(default=2, ge=0, le=5)
+    SNAPSHOT_OPERATION_TIMEOUT: float = Field(default=120.0, gt=0.0, le=600.0)
     LOG_LEVEL: str = "INFO"
 
     # Optional AWS Configuration (preserved for Developer 1 integration; never required by GitHub routes)

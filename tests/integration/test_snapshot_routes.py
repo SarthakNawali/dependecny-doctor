@@ -205,3 +205,108 @@ async def test_snapshot_endpoint_end_to_end_and_error_cases(test_settings: Setti
             assert rl_resp.headers["Retry-After"] == "120"
     finally:
         await services.close()
+
+
+@pytest.mark.asyncio
+async def test_snapshot_route_auth_isolation_validation_and_headers(
+    test_settings: Settings,
+) -> None:
+    def api_handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/user/installations":
+            if request.headers.get("Authorization") == "Bearer ghu_mallory":
+                return httpx.Response(200, json={"installations": []})
+            return httpx.Response(
+                200,
+                json={
+                    "installations": [
+                        {
+                            "id": 123456,
+                            "target_type": "User",
+                            "repository_selection": "selected",
+                            "account": {"id": 1, "login": "username", "type": "User"},
+                        }
+                    ]
+                },
+            )
+        if path == "/user/installations/123456/repositories":
+            return httpx.Response(
+                200,
+                json={
+                    "repositories": [
+                        {
+                            "id": 10,
+                            "name": "dependency-doctor-demo",
+                            "full_name": "username/dependency-doctor-demo",
+                            "owner": {"login": "username"},
+                            "private": True,
+                            "default_branch": "main",
+                            "size": 50,
+                            "html_url": "https://github.com/username/dependency-doctor-demo",
+                        }
+                    ]
+                },
+            )
+        if path == "/app/installations/123456/access_tokens":
+            return httpx.Response(
+                201,
+                json={"token": "ghs_inst", "expires_at": "2099-01-01T00:00:00Z"},
+            )
+        return httpx.Response(404, json={"message": "Not Found"})
+
+    services = ServiceContainer.create(
+        settings=test_settings,
+        api_transport=httpx.MockTransport(api_handler),
+    )
+    alice = services.session_manager.create_session(
+        user=GitHubUserInfo(id=1, login="username"),
+        access_token="ghu_alice",
+    )
+    mallory = services.session_manager.create_session(
+        user=GitHubUserInfo(id=2, login="mallory"),
+        access_token="ghu_mallory",
+    )
+    app = create_app(settings=test_settings, services=services)
+
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as client:
+            # Missing session -> 401
+            unauth = await client.post(
+                "/github/snapshot",
+                json={"owner": "username", "repository": "dependency-doctor-demo", "pull_request_number": 5},
+            )
+            assert unauth.status_code == 401
+
+            # Cross-user isolation -> 403
+            cross_user = await client.post(
+                "/github/snapshot",
+                json={"owner": "username", "repository": "dependency-doctor-demo", "pull_request_number": 5},
+                headers={"Authorization": f"Bearer {mallory.session_id}"},
+            )
+            assert cross_user.status_code == 403
+
+            # Extra unexpected field -> 422
+            extra = await client.post(
+                "/github/snapshot",
+                json={
+                    "owner": "username",
+                    "repository": "dependency-doctor-demo",
+                    "pull_request_number": 5,
+                    "unexpected": "value",
+                },
+                headers={"Authorization": f"Bearer {alice.session_id}"},
+            )
+            assert extra.status_code == 422
+
+            # Non-existent PR -> 404
+            missing_pr = await client.post(
+                "/github/snapshot",
+                json={"owner": "username", "repository": "dependency-doctor-demo", "pull_request_number": 999},
+                headers={"Authorization": f"Bearer {alice.session_id}"},
+            )
+            assert missing_pr.status_code == 404
+    finally:
+        await services.close()

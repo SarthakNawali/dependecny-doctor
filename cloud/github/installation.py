@@ -194,3 +194,50 @@ class InstallationService:
             f"installation {installation_id}.",
             status_code=403,
         )
+
+    async def resolve_repository_installation(
+        self,
+        owner: str,
+        repo: str,
+        *,
+        user_token: str,
+    ) -> tuple[int, RepositoryInfo]:
+        """Find an active installation authorized for both the user and owner/repo."""
+        clean_owner = validate_github_identifier(owner, kind="owner")
+        clean_repo = validate_github_identifier(repo, kind="repository")
+        target_full_name = f"{clean_owner}/{clean_repo}".lower()
+
+        installations, _ = await self.list_user_installations(user_token)
+        suspended_match = False
+
+        for installation in installations:
+            if installation.is_suspended:
+                suspended_match = True
+                continue
+            try:
+                page_result = await self._api_client.paginate(
+                    f"/user/installations/{installation.id}/repositories",
+                    token=user_token,
+                    items_key="repositories",
+                    max_pages=30,
+                )
+            except GitHubPermissionError:
+                continue
+
+            for item in page_result.items:
+                if not isinstance(item, dict):
+                    continue
+                repository = normalize_repository(item)
+                if repository.full_name.lower() == target_full_name:
+                    return installation.id, repository
+
+        if suspended_match:
+            raise GitHubInstallationError(
+                f"GitHub App installation for '{clean_owner}/{clean_repo}' may be suspended or inactive.",
+                status_code=403,
+            )
+
+        raise GitHubPermissionError(
+            f"No active GitHub App installation grants user access to '{clean_owner}/{clean_repo}'.",
+            status_code=403,
+        )
