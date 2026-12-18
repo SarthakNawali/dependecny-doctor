@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from typing import Any
 
 from cloud.github.exceptions import (
@@ -269,6 +270,104 @@ class RepositoryService:
             entries=entries,
         )
 
+    @staticmethod
+    def _partition_subtree_entries(
+        entries: list[TreeEntry],
+        *,
+        prefix: str,
+        excluded_dirs: frozenset[str],
+        remaining_capacity: int,
+    ) -> tuple[list[TreeEntry], list[tuple[str, str]], bool]:
+        """Split non-recursive tree entries into collected blobs and queued subtrees."""
+        blobs: list[TreeEntry] = []
+        subtrees: list[tuple[str, str]] = []
+        hit_capacity = False
+
+        for entry in entries:
+            full_path = f"{prefix}/{entry.path}" if prefix else entry.path
+            try:
+                safe_path = sanitize_repo_path(full_path)
+            except ValueError:
+                continue
+
+            if entry.type == "tree":
+                leaf_name = safe_path.rsplit("/", 1)[-1].lower()
+                if leaf_name not in excluded_dirs:
+                    subtrees.append((safe_path, entry.sha))
+                continue
+
+            blobs.append(
+                TreeEntry(
+                    path=safe_path,
+                    mode=entry.mode,
+                    type=entry.type,
+                    sha=entry.sha,
+                    size=entry.size,
+                )
+            )
+            if len(blobs) >= remaining_capacity:
+                hit_capacity = True
+                break
+
+        return blobs, subtrees, hit_capacity
+
+    async def _bfs_tree_fallback(
+        self,
+        owner: str,
+        repo: str,
+        root_tree: RepositoryTree,
+        *,
+        tree_sha: str,
+        token: str,
+        excluded_dirs: frozenset[str],
+        max_entries: int,
+        max_dir_requests: int,
+    ) -> RepositoryTree:
+        """Traverse non-excluded directories via bounded BFS after recursive truncation."""
+        collected, initial_subtrees, hit_capacity = self._partition_subtree_entries(
+            root_tree.entries,
+            prefix="",
+            excluded_dirs=excluded_dirs,
+            remaining_capacity=max_entries,
+        )
+        queue: deque[tuple[str, str]] = deque(initial_subtrees)
+        dir_requests = 0
+        bfs_truncated = hit_capacity
+
+        while queue and not bfs_truncated:
+            if dir_requests >= max_dir_requests:
+                bfs_truncated = True
+                break
+            prefix, dir_sha = queue.popleft()
+            dir_requests += 1
+
+            sub_tree = await self.get_tree(
+                owner,
+                repo,
+                dir_sha,
+                token=token,
+                recursive=False,
+            )
+            if sub_tree.truncated:
+                bfs_truncated = True
+
+            blobs, child_trees, hit_capacity = self._partition_subtree_entries(
+                sub_tree.entries,
+                prefix=prefix,
+                excluded_dirs=excluded_dirs,
+                remaining_capacity=max_entries - len(collected),
+            )
+            collected.extend(blobs)
+            queue.extend(child_trees)
+            if hit_capacity:
+                bfs_truncated = True
+
+        return RepositoryTree(
+            sha=tree_sha,
+            truncated=bfs_truncated or bool(queue),
+            entries=collected[:max_entries],
+        )
+
     async def get_tree_bounded(
         self,
         owner: str,
@@ -289,15 +388,13 @@ class RepositoryService:
             recursive=True,
         )
         if not tree.truncated:
-            if len(tree.entries) > max_entries:
-                return RepositoryTree(
-                    sha=tree.sha,
-                    truncated=True,
-                    entries=tree.entries[:max_entries],
-                )
-            return tree
+            entries = tree.entries[:max_entries]
+            return RepositoryTree(
+                sha=tree.sha,
+                truncated=len(tree.entries) > max_entries,
+                entries=entries,
+            )
 
-        # Bounded non-recursive BFS skipping excluded directories (e.g. node_modules, dist).
         root_tree = await self.get_tree(
             owner,
             repo,
@@ -313,64 +410,13 @@ class RepositoryService:
                 entries=merged_entries[:max_entries],
             )
 
-        collected: list[TreeEntry] = []
-        queue: list[tuple[str, str]] = [("", root_tree.sha)]
-        dir_requests = 0
-        bfs_truncated = False
-        first_root_used = False
-
-        while queue:
-            prefix, dir_sha = queue.pop(0)
-            if first_root_used:
-                if dir_requests >= max_dir_requests:
-                    bfs_truncated = True
-                    break
-                dir_requests += 1
-                sub_tree = await self.get_tree(
-                    owner,
-                    repo,
-                    dir_sha,
-                    token=token,
-                    recursive=False,
-                )
-            else:
-                first_root_used = True
-                sub_tree = root_tree
-
-            if sub_tree.truncated:
-                bfs_truncated = True
-
-            for entry in sub_tree.entries:
-                full_path = f"{prefix}/{entry.path}" if prefix else entry.path
-                try:
-                    safe_path = sanitize_repo_path(full_path)
-                except ValueError:
-                    continue
-
-                if entry.type == "tree":
-                    leaf_name = safe_path.rsplit("/", 1)[-1].lower()
-                    if leaf_name not in excluded_dirs:
-                        queue.append((safe_path, entry.sha))
-                    continue
-
-                collected.append(
-                    TreeEntry(
-                        path=safe_path,
-                        mode=entry.mode,
-                        type=entry.type,
-                        sha=entry.sha,
-                        size=entry.size,
-                    )
-                )
-                if len(collected) >= max_entries:
-                    bfs_truncated = True
-                    break
-
-            if bfs_truncated and len(collected) >= max_entries:
-                break
-
-        return RepositoryTree(
-            sha=tree.sha,
-            truncated=bfs_truncated or bool(queue),
-            entries=collected[:max_entries],
+        return await self._bfs_tree_fallback(
+            owner,
+            repo,
+            root_tree,
+            tree_sha=tree.sha,
+            token=token,
+            excluded_dirs=excluded_dirs,
+            max_entries=max_entries,
+            max_dir_requests=max_dir_requests,
         )

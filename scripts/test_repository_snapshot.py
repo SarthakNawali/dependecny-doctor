@@ -80,6 +80,64 @@ class _CLIInstallationVerifier(InstallationService):
         )
 
 
+def _print_snapshot_report(snap, diag, validation) -> None:
+    print(f"Repository: {snap.repository}")
+    print(f"PR Number: {snap.pull_request_number}")
+    print(f"PR Title: {diag.pull_request_title}")
+    print(f"Target Base SHA: {snap.target_base_ref}")
+    print(f"Merge Base SHA: {snap.base_ref}")
+    print(f"Head SHA: {snap.head_ref}")
+    print()
+    print(f"Base Tree Entries: {diag.base_tree_entry_count}")
+    print(f"Head Tree Entries: {diag.head_tree_entry_count}")
+    print(f"Base Snapshot Files: {snap.metadata.base_files_count}")
+    print(f"Head Snapshot Files: {snap.metadata.head_files_count}")
+    print(f"Changed Files (Supported Scope): {snap.metadata.changed_files_count}")
+    print(f"Excluded Files: {diag.excluded_file_count}")
+    print(f"Failed Files: {diag.failed_file_count}")
+    print(f"Downloaded Bytes: {diag.downloaded_bytes}")
+    print(f"Blob Reuse Count: {diag.blob_reuse_count}")
+    print(f"Base Snapshot Complete: {diag.base_snapshot_complete}")
+    print(f"Head Snapshot Complete: {diag.head_snapshot_complete}")
+    print(f"References Stable: {diag.references_stable}")
+    print(f"Duration (seconds): {diag.duration_seconds}")
+
+    if snap.metadata.warnings:
+        print()
+        print("Warnings:")
+        for warning in snap.metadata.warnings:
+            print(f"  - {warning}")
+
+    if validation.errors:
+        print()
+        print("Validation Errors:")
+        for err in validation.errors:
+            print(f"  - {err}")
+
+
+def _run_optional_analysis(snap, settings, validator) -> bool:
+    print()
+    if not snap.metadata.snapshot_complete:
+        print("[SKIP] Core engine analysis skipped because snapshot is incomplete.")
+        return True
+    adapter = AnalysisAdapter(settings=settings, validator=validator)
+    try:
+        analysis_out = adapter.analyze_in_process(snap, require_complete=True)
+    except CoreEngineError as exc:
+        print(f"[FAIL] Core engine analysis error: {exc}")
+        return False
+
+    report = analysis_out.get("analysis", {})
+    print(
+        "[OK] Core Engine Analysis: "
+        f"risk={report.get('risk')}, blast_radius={report.get('blast_radius')}, "
+        f"direct={len(report.get('direct_files', []))}, "
+        f"indirect={len(report.get('indirect_files', []))}, "
+        f"complete={report.get('complete')}"
+    )
+    return True
+
+
 async def _run_snapshot_smoke_test(
     owner: str,
     repo: str,
@@ -146,59 +204,10 @@ async def _run_snapshot_smoke_test(
             require_complete=True,
             references_stable=diag.references_stable,
         )
+        _print_snapshot_report(snap, diag, validation)
 
-        print(f"Repository: {snap.repository}")
-        print(f"PR Number: {snap.pull_request_number}")
-        print(f"PR Title: {diag.pull_request_title}")
-        print(f"Target Base SHA: {snap.target_base_ref}")
-        print(f"Merge Base SHA: {snap.base_ref}")
-        print(f"Head SHA: {snap.head_ref}")
-        print()
-        print(f"Base Tree Entries: {diag.base_tree_entry_count}")
-        print(f"Head Tree Entries: {diag.head_tree_entry_count}")
-        print(f"Base Snapshot Files: {snap.metadata.base_files_count}")
-        print(f"Head Snapshot Files: {snap.metadata.head_files_count}")
-        print(f"Changed Files (Supported Scope): {snap.metadata.changed_files_count}")
-        print(f"Excluded Files: {diag.excluded_file_count}")
-        print(f"Failed Files: {diag.failed_file_count}")
-        print(f"Downloaded Bytes: {diag.downloaded_bytes}")
-        print(f"Blob Reuse Count: {diag.blob_reuse_count}")
-        print(f"Base Snapshot Complete: {diag.base_snapshot_complete}")
-        print(f"Head Snapshot Complete: {diag.head_snapshot_complete}")
-        print(f"References Stable: {diag.references_stable}")
-        print(f"Duration (seconds): {diag.duration_seconds}")
-
-        if snap.metadata.warnings:
-            print()
-            print("Warnings:")
-            for warning in snap.metadata.warnings:
-                print(f"  - {warning}")
-
-        if validation.errors:
-            print()
-            print("Validation Errors:")
-            for err in validation.errors:
-                print(f"  - {err}")
-
-        if run_analysis:
-            print()
-            if not snap.metadata.snapshot_complete:
-                print("[SKIP] Core engine analysis skipped because snapshot is incomplete.")
-            else:
-                adapter = AnalysisAdapter(settings=settings, validator=validator)
-                try:
-                    analysis_out = adapter.analyze_in_process(snap, require_complete=True)
-                    report = analysis_out.get("analysis", {})
-                    print(
-                        "[OK] Core Engine Analysis: "
-                        f"risk={report.get('risk')}, blast_radius={report.get('blast_radius')}, "
-                        f"direct={len(report.get('direct_files', []))}, "
-                        f"indirect={len(report.get('indirect_files', []))}, "
-                        f"complete={report.get('complete')}"
-                    )
-                except CoreEngineError as exc:
-                    print(f"[FAIL] Core engine analysis error: {exc}")
-                    return 2
+        if run_analysis and not _run_optional_analysis(snap, settings, validator):
+            return 2
 
         print()
         if validation.valid and snap.metadata.snapshot_complete:

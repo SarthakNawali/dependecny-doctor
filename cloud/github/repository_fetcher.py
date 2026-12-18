@@ -211,6 +211,52 @@ def decode_github_blob(raw_content: str, encoding: str | None) -> str | None:
         return None
 
 
+def _normalize_single_changed_file(
+    cf: ChangedFileInfo,
+    *,
+    warnings: list[str],
+    excluded_non_source: list[str],
+) -> tuple[SnapshotChangedFile | None, set[str]]:
+    """Normalize one PR changed-file record or exclude it if non-source."""
+    prev_path = cf.previous_path
+    status = cf.status
+    if status not in ALLOWED_CORE_CHANGE_STATUSES:
+        warnings.append(
+            f"Normalized unfamiliar changed-file status '{status}' for '{cf.path}' to 'modified'."
+        )
+        status = "modified"
+    if status == "renamed" and (not prev_path or prev_path == cf.path):
+        warnings.append(
+            f"Renamed file '{cf.path}' lacked a distinct previous_path; normalized status to 'modified'."
+        )
+        status = "modified"
+        prev_path = None
+
+    if not is_relevant_source_file(cf.path) and not (prev_path and is_relevant_source_file(prev_path)):
+        excluded_non_source.append(cf.path)
+        warnings.append(
+            f"Excluded unsupported or non-source changed file '{cf.path}' from source snapshot."
+        )
+        return None, set()
+
+    paths = {cf.path}
+    if prev_path:
+        paths.add(prev_path)
+
+    return (
+        SnapshotChangedFile(
+            path=cf.path,
+            status=status,
+            previous_path=prev_path,
+            additions=cf.additions,
+            deletions=cf.deletions,
+            patch=cf.patch,
+            patch_available=cf.patch_available,
+        ),
+        paths,
+    )
+
+
 def _normalize_changed_files_for_snapshot(
     raw_files: list[ChangedFileInfo],
     *,
@@ -227,45 +273,14 @@ def _normalize_changed_files_for_snapshot(
             warnings.append(f"Deduplicated repeated changed-file entry for '{cf.path}'.")
             continue
         seen_paths.add(cf.path)
-
-        prev_path = cf.previous_path
-        status = cf.status
-        if status not in ALLOWED_CORE_CHANGE_STATUSES:
-            warnings.append(
-                f"Normalized unfamiliar changed-file status '{status}' for '{cf.path}' to 'modified'."
-            )
-            status = "modified"
-        if status == "renamed" and (not prev_path or prev_path == cf.path):
-            warnings.append(
-                f"Renamed file '{cf.path}' lacked a distinct previous_path; normalized status to 'modified'."
-            )
-            status = "modified"
-            prev_path = None
-
-        is_target_relevant = is_relevant_source_file(cf.path)
-        is_prev_relevant = bool(prev_path and is_relevant_source_file(prev_path))
-        if not is_target_relevant and not is_prev_relevant:
-            excluded_non_source.append(cf.path)
-            warnings.append(
-                f"Excluded unsupported or non-source changed file '{cf.path}' from source snapshot."
-            )
-            continue
-
-        relevant_paths.add(cf.path)
-        if prev_path:
-            relevant_paths.add(prev_path)
-
-        normalized.append(
-            SnapshotChangedFile(
-                path=cf.path,
-                status=status,
-                previous_path=prev_path,
-                additions=cf.additions,
-                deletions=cf.deletions,
-                patch=cf.patch,
-                patch_available=cf.patch_available,
-            )
+        entry, paths = _normalize_single_changed_file(
+            cf,
+            warnings=warnings,
+            excluded_non_source=excluded_non_source,
         )
+        if entry is not None:
+            normalized.append(entry)
+            relevant_paths.update(paths)
 
     return normalized, relevant_paths
 
@@ -380,6 +395,83 @@ class RepositoryFetcher:
             return None, f"decoded file exceeds max file size ({max_bytes} bytes)", 0
         return decoded, None, encoded_len
 
+    @staticmethod
+    def _evaluate_tree_entry(
+        entry: TreeEntry,
+        *,
+        seen_paths: set[str],
+        max_file_bytes: int,
+        skipped_files: list[str],
+        excluded_files: list[str],
+        warnings: list[str],
+    ) -> tuple[str, TreeEntry] | None:
+        """Validate and filter a single tree entry for inclusion in candidate blobs."""
+        try:
+            safe_path = sanitize_repo_path(entry.path)
+        except ValueError:
+            excluded_files.append(entry.path)
+            warnings.append(f"Skipped unsafe repository path '{entry.path}'.")
+            return None
+
+        if entry.type == "commit" or entry.mode == "160000":
+            excluded_files.append(safe_path)
+            warnings.append(f"Skipped Git submodule '{safe_path}'.")
+            return None
+
+        if entry.mode == "120000":
+            excluded_files.append(safe_path)
+            warnings.append(f"Skipped symbolic link '{safe_path}'.")
+            return None
+
+        if entry.type != "blob":
+            return None
+
+        if safe_path in seen_paths:
+            warnings.append(f"Duplicate tree entry ignored for '{safe_path}'.")
+            return None
+        seen_paths.add(safe_path)
+
+        if not is_relevant_source_file(safe_path):
+            excluded_files.append(safe_path)
+            return None
+
+        if entry.size is not None and entry.size > max_file_bytes:
+            skipped_files.append(safe_path)
+            warnings.append(
+                f"Skipped '{safe_path}' ({entry.size} bytes > {max_file_bytes} byte limit)."
+            )
+            return None
+
+        return safe_path, entry
+
+    @staticmethod
+    def _apply_file_cap(
+        candidates: dict[str, TreeEntry],
+        *,
+        prioritized_paths: set[str],
+        max_files: int,
+        skipped_files: list[str],
+        warnings: list[str],
+    ) -> tuple[dict[str, TreeEntry], bool]:
+        """Enforce MAX_SOURCE_FILES while prioritizing changed and config files."""
+        if len(candidates) <= max_files:
+            return candidates, False
+
+        ordered_paths = sorted(
+            candidates.keys(),
+            key=lambda p: (
+                0 if p in prioritized_paths else (1 if is_config_file(p) else 2),
+                p,
+            ),
+        )
+        kept = set(ordered_paths[:max_files])
+        skipped_files.extend(ordered_paths[max_files:])
+        warnings.append(
+            f"Repository contains more than MAX_SOURCE_FILES ({max_files}) relevant files; "
+            "snapshot was truncated."
+        )
+        return {p: candidates[p] for p in kept}, True
+
     async def _select_tree_entries(
         self,
         tree: RepositoryTree,
@@ -396,119 +488,40 @@ class RepositoryFetcher:
         seen_paths: set[str] = set()
 
         for entry in tree.entries:
-            try:
-                safe_path = sanitize_repo_path(entry.path)
-            except ValueError:
-                excluded_files.append(entry.path)
-                warnings.append(f"Skipped unsafe repository path '{entry.path}'.")
-                continue
-
-            if entry.type == "commit" or entry.mode == "160000":
-                excluded_files.append(safe_path)
-                warnings.append(f"Skipped Git submodule '{safe_path}'.")
-                continue
-
-            if entry.mode == "120000":
-                excluded_files.append(safe_path)
-                warnings.append(f"Skipped symbolic link '{safe_path}'.")
-                continue
-
-            if entry.type != "blob":
-                continue
-
-            if safe_path in seen_paths:
-                warnings.append(f"Duplicate tree entry ignored for '{safe_path}'.")
-                continue
-            seen_paths.add(safe_path)
-
-            if not is_relevant_source_file(safe_path):
-                excluded_files.append(safe_path)
-                continue
-
-            if entry.size is not None and entry.size > max_file_bytes:
-                skipped_files.append(safe_path)
-                warnings.append(
-                    f"Skipped '{safe_path}' ({entry.size} bytes > {max_file_bytes} byte limit)."
-                )
-                continue
-
-            candidates[safe_path] = entry
-
-        files_truncated = False
-        if len(candidates) > max_files:
-            files_truncated = True
-            ordered_paths = sorted(
-                candidates.keys(),
-                key=lambda p: (
-                    0 if p in prioritized_paths else (1 if is_config_file(p) else 2),
-                    p,
-                ),
+            selected = self._evaluate_tree_entry(
+                entry,
+                seen_paths=seen_paths,
+                max_file_bytes=max_file_bytes,
+                skipped_files=skipped_files,
+                excluded_files=excluded_files,
+                warnings=warnings,
             )
-            kept = set(ordered_paths[:max_files])
-            for dropped in ordered_paths[max_files:]:
-                skipped_files.append(dropped)
-            candidates = {p: candidates[p] for p in kept}
-            warnings.append(
-                f"Repository contains more than MAX_SOURCE_FILES ({max_files}) relevant files; "
-                "snapshot was truncated."
-            )
+            if selected is not None:
+                safe_path, valid_entry = selected
+                candidates[safe_path] = valid_entry
 
-        return candidates, files_truncated
+        return self._apply_file_cap(
+            candidates,
+            prioritized_paths=prioritized_paths,
+            max_files=max_files,
+            skipped_files=skipped_files,
+            warnings=warnings,
+        )
 
-    async def _build_snapshot_once(
+    async def _resolve_pr_trees(
         self,
         *,
-        resolved_installation_id: int,
         clean_owner: str,
         clean_repo: str,
         repo_full_name: str,
-        repo_size_kb: int | None,
+        base_ref: str,
+        head_ref: str,
+        is_fork: bool,
+        head_repo_full_name: str | None,
         pull_request_number: int,
-        allow_target_base_fallback: bool,
-    ) -> SnapshotBuildResult:
-        started_at = time.monotonic()
-        inst_token = await self._token_manager.get_token(resolved_installation_id)
-
-        pr_info = await self._pull_request_service.get_pull_request(
-            clean_owner,
-            clean_repo,
-            pull_request_number,
-            token=inst_token,
-            resolve_merge_base=True,
-        )
-        if not pr_info.merge_base_resolved and not allow_target_base_fallback:
-            raise GitHubValidationError(
-                f"Unable to resolve merge-base commit SHA for pull request #{pull_request_number}."
-            )
-
-        files_result = await self._pull_request_service.list_pull_request_files(
-            clean_owner,
-            clean_repo,
-            pull_request_number,
-            token=inst_token,
-            expected_changed_files=pr_info.changed_files_count,
-        )
-
-        target_base_ref = pr_info.base_sha
-        comparison_mode = "merge_base" if pr_info.merge_base_sha else "target_base_fallback"
-        base_ref = pr_info.merge_base_sha or pr_info.base_sha
-        head_ref = pr_info.head_sha
-
-        warnings: list[str] = []
-        warnings.extend(pr_info.warnings)
-        warnings.extend(files_result.warnings)
-        if pr_info.is_fork:
-            warnings.append(
-                "Pull request originates from a fork; head snapshot is retrieved only if head objects are accessible."
-            )
-
-        excluded_non_source_changed: list[str] = []
-        snapshot_changed_files, prioritized_paths = _normalize_changed_files_for_snapshot(
-            files_result.files,
-            warnings=warnings,
-            excluded_non_source=excluded_non_source_changed,
-        )
-
+        inst_token: str,
+        warnings: list[str],
+    ) -> tuple[RepositoryTree, RepositoryTree | None, bool]:
         base_tree = await self._repository_service.get_tree_bounded(
             clean_owner,
             clean_repo,
@@ -530,10 +543,10 @@ class RepositoryFetcher:
                 max_entries=self._settings.MAX_TREE_ENTRIES,
             )
         except (GitHubNotFoundError, GitHubPermissionError) as exc:
-            if pr_info.is_fork:
+            if is_fork:
                 raise GitHubPermissionError(
                     f"Fork pull request #{pull_request_number} head commit '{head_ref}' from "
-                    f"'{pr_info.head_repo_full_name or 'fork'}' is inaccessible.",
+                    f"'{head_repo_full_name or 'fork'}' is inaccessible.",
                     status_code=403,
                 ) from exc
             head_tree_failed = True
@@ -542,47 +555,28 @@ class RepositoryFetcher:
                 "head snapshot may be incomplete."
             )
 
-        tree_truncated = bool(base_tree.truncated or (head_tree and head_tree.truncated))
         if base_tree.truncated:
             warnings.append("Base repository Git tree was truncated by GitHub API.")
         if head_tree and head_tree.truncated:
             warnings.append("Head repository Git tree was truncated by GitHub API.")
+        return base_tree, head_tree, head_tree_failed
 
-        skipped_files: list[str] = []
-        excluded_files: list[str] = []
-        failed_files: list[str] = []
-        max_file_bytes = self._settings.MAX_SOURCE_FILE_SIZE_KB * 1024
-        max_files = self._settings.MAX_SOURCE_FILES
-
-        base_entries, base_files_truncated = await self._select_tree_entries(
-            base_tree,
-            prioritized_paths=prioritized_paths,
-            max_files=max_files,
-            max_file_bytes=max_file_bytes,
-            skipped_files=skipped_files,
-            excluded_files=excluded_files,
-            warnings=warnings,
-        )
-        head_entries: dict[str, TreeEntry] = {}
-        head_files_truncated = False
-        if head_tree is not None:
-            head_entries, head_files_truncated = await self._select_tree_entries(
-                head_tree,
-                prioritized_paths=prioritized_paths,
-                max_files=max_files,
-                max_file_bytes=max_file_bytes,
-                skipped_files=skipped_files,
-                excluded_files=excluded_files,
-                warnings=warnings,
-            )
-
-        # Deduplicate Git blob SHAs across base and head trees.
+    async def _fetch_deduplicated_blobs(
+        self,
+        *,
+        clean_owner: str,
+        clean_repo: str,
+        base_entries: dict[str, TreeEntry],
+        head_entries: dict[str, TreeEntry],
+        inst_token: str,
+        semaphore: asyncio.Semaphore,
+        warnings: list[str],
+    ) -> tuple[dict[str, str], dict[str, str], int, int, bool]:
+        """Download unique blob SHAs once within the cumulative size budget."""
         total_entry_refs = len(base_entries) + len(head_entries)
-        needed_blob_shas: set[str] = {entry.sha for entry in base_entries.values()}
-        needed_blob_shas.update(entry.sha for entry in head_entries.values())
+        needed_blob_shas = {e.sha for e in base_entries.values()} | {e.sha for e in head_entries.values()}
         blob_reuse_count = max(0, total_entry_refs - len(needed_blob_shas))
 
-        semaphore = asyncio.Semaphore(self._concurrency_limit)
         blob_sha_list = sorted(needed_blob_shas)
         blob_results = await asyncio.gather(
             *(
@@ -623,106 +617,150 @@ class RepositoryFetcher:
             warnings.append(
                 f"Cumulative source snapshot exceeded MAX_REPOSITORY_SIZE_MB ({self._settings.MAX_REPOSITORY_SIZE_MB} MB)."
             )
+        return blob_cache, failed_blob_shas, total_fetched_bytes, blob_reuse_count, budget_exceeded
 
-        base_files: dict[str, str] = {}
-        for path, entry in base_entries.items():
+    @staticmethod
+    def _populate_revision_files(
+        entries: dict[str, TreeEntry],
+        *,
+        revision_label: str,
+        blob_cache: dict[str, str],
+        failed_blob_shas: dict[str, str],
+        skipped_files: list[str],
+        failed_files: list[str],
+        warnings: list[str],
+    ) -> dict[str, str]:
+        files_map: dict[str, str] = {}
+        for path, entry in entries.items():
             if entry.sha in blob_cache:
-                base_files[path] = blob_cache[entry.sha]
+                files_map[path] = blob_cache[entry.sha]
             elif entry.sha in failed_blob_shas:
                 skipped_files.append(path)
                 failed_files.append(path)
-                warnings.append(f"Skipped base file '{path}': {failed_blob_shas[entry.sha]}.")
+                warnings.append(
+                    f"Skipped {revision_label} file '{path}': {failed_blob_shas[entry.sha]}."
+                )
+        return files_map
 
-        head_files: dict[str, str] = {}
-        for path, entry in head_entries.items():
-            if entry.sha in blob_cache:
-                head_files[path] = blob_cache[entry.sha]
-            elif entry.sha in failed_blob_shas:
-                skipped_files.append(path)
-                failed_files.append(path)
-                warnings.append(f"Skipped head file '{path}': {failed_blob_shas[entry.sha]}.")
+    async def _fill_missing_changed_file(
+        self,
+        *,
+        clean_owner: str,
+        clean_repo: str,
+        target_path: str,
+        ref: str,
+        revision_label: str,
+        target_files: dict[str, str],
+        inst_token: str,
+        semaphore: asyncio.Semaphore,
+        total_fetched_bytes: int,
+        size_budget_bytes: int,
+        skipped_files: list[str],
+        failed_files: list[str],
+        warnings: list[str],
+    ) -> tuple[int, bool, int]:
+        """Fetch one relevant changed file missing from truncated/unavailable trees."""
+        if (
+            not is_relevant_source_file(target_path)
+            or target_path in target_files
+            or target_path in skipped_files
+        ):
+            return total_fetched_bytes, False, 0
 
-        # Ensure relevant changed files missing from truncated/unavailable trees are fetched via contents API.
+        try:
+            text, reason, byte_len = await self._fetch_content_at_ref(
+                clean_owner,
+                clean_repo,
+                target_path,
+                ref,
+                token=inst_token,
+                semaphore=semaphore,
+            )
+        except GitHubError as exc:
+            skipped_files.append(target_path)
+            failed_files.append(target_path)
+            warnings.append(
+                f"Failed to retrieve {revision_label} changed file '{target_path}': {exc.message}."
+            )
+            return total_fetched_bytes, False, 1
+
+        if text is None:
+            skipped_files.append(target_path)
+            failed_files.append(target_path)
+            warnings.append(f"Skipped {revision_label} changed file '{target_path}': {reason}.")
+            return total_fetched_bytes, False, 0
+
+        if total_fetched_bytes + byte_len > size_budget_bytes:
+            skipped_files.append(target_path)
+            failed_files.append(target_path)
+            warnings.append(
+                f"Skipped {revision_label} changed file '{target_path}': cumulative size budget exceeded."
+            )
+            return total_fetched_bytes, True, 0
+
+        target_files[target_path] = text
+        return total_fetched_bytes + byte_len, False, 0
+
+    async def _fill_all_missing_changed_files(
+        self,
+        *,
+        clean_owner: str,
+        clean_repo: str,
+        snapshot_changed_files: list[SnapshotChangedFile],
+        base_ref: str,
+        head_ref: str,
+        base_files: dict[str, str],
+        head_files: dict[str, str],
+        inst_token: str,
+        semaphore: asyncio.Semaphore,
+        total_fetched_bytes: int,
+        skipped_files: list[str],
+        failed_files: list[str],
+        warnings: list[str],
+    ) -> tuple[int, bool, int]:
+        """Fill any relevant changed files absent from truncated or partial trees."""
+        size_budget_bytes = self._settings.MAX_REPOSITORY_SIZE_MB * 1024 * 1024
+        budget_exceeded = False
         content_fetch_errors = 0
+
+        targets: list[tuple[str, str, str, dict[str, str]]] = []
         for cf in snapshot_changed_files:
             if cf.status != "added":
-                base_target = cf.previous_path or cf.path
-                if (
-                    is_relevant_source_file(base_target)
-                    and base_target not in base_files
-                    and base_target not in skipped_files
-                ):
-                    try:
-                        text, reason, byte_len = await self._fetch_content_at_ref(
-                            clean_owner,
-                            clean_repo,
-                            base_target,
-                            base_ref,
-                            token=inst_token,
-                            semaphore=semaphore,
-                        )
-                        if text is not None:
-                            if total_fetched_bytes + byte_len > size_budget_bytes:
-                                budget_exceeded = True
-                                skipped_files.append(base_target)
-                                failed_files.append(base_target)
-                                warnings.append(
-                                    f"Skipped base changed file '{base_target}': cumulative size budget exceeded."
-                                )
-                            else:
-                                total_fetched_bytes += byte_len
-                                base_files[base_target] = text
-                        else:
-                            skipped_files.append(base_target)
-                            failed_files.append(base_target)
-                            warnings.append(f"Skipped base changed file '{base_target}': {reason}.")
-                    except GitHubError as exc:
-                        content_fetch_errors += 1
-                        skipped_files.append(base_target)
-                        failed_files.append(base_target)
-                        warnings.append(
-                            f"Failed to retrieve base changed file '{base_target}': {exc.message}."
-                        )
-
+                targets.append((cf.previous_path or cf.path, base_ref, "base", base_files))
             if cf.status not in {"deleted", "removed"}:
-                if (
-                    is_relevant_source_file(cf.path)
-                    and cf.path not in head_files
-                    and cf.path not in skipped_files
-                ):
-                    try:
-                        text, reason, byte_len = await self._fetch_content_at_ref(
-                            clean_owner,
-                            clean_repo,
-                            cf.path,
-                            head_ref,
-                            token=inst_token,
-                            semaphore=semaphore,
-                        )
-                        if text is not None:
-                            if total_fetched_bytes + byte_len > size_budget_bytes:
-                                budget_exceeded = True
-                                skipped_files.append(cf.path)
-                                failed_files.append(cf.path)
-                                warnings.append(
-                                    f"Skipped head changed file '{cf.path}': cumulative size budget exceeded."
-                                )
-                            else:
-                                total_fetched_bytes += byte_len
-                                head_files[cf.path] = text
-                        else:
-                            skipped_files.append(cf.path)
-                            failed_files.append(cf.path)
-                            warnings.append(f"Skipped head changed file '{cf.path}': {reason}.")
-                    except GitHubError as exc:
-                        content_fetch_errors += 1
-                        skipped_files.append(cf.path)
-                        failed_files.append(cf.path)
-                        warnings.append(
-                            f"Failed to retrieve head changed file '{cf.path}': {exc.message}."
-                        )
+                targets.append((cf.path, head_ref, "head", head_files))
 
-        # Re-verify PR references before finalizing so snapshots never mix revisions.
+        for target_path, ref, label, target_map in targets:
+            total_fetched_bytes, hit_budget, errs = await self._fill_missing_changed_file(
+                clean_owner=clean_owner,
+                clean_repo=clean_repo,
+                target_path=target_path,
+                ref=ref,
+                revision_label=label,
+                target_files=target_map,
+                inst_token=inst_token,
+                semaphore=semaphore,
+                total_fetched_bytes=total_fetched_bytes,
+                size_budget_bytes=size_budget_bytes,
+                skipped_files=skipped_files,
+                failed_files=failed_files,
+                warnings=warnings,
+            )
+            budget_exceeded = budget_exceeded or hit_budget
+            content_fetch_errors += errs
+
+        return total_fetched_bytes, budget_exceeded, content_fetch_errors
+
+    async def _verify_references_stable(
+        self,
+        *,
+        clean_owner: str,
+        clean_repo: str,
+        pull_request_number: int,
+        expected_base_sha: str,
+        expected_head_sha: str,
+        inst_token: str,
+    ) -> None:
         latest_pr = await self._pull_request_service.get_pull_request(
             clean_owner,
             clean_repo,
@@ -730,14 +768,170 @@ class RepositoryFetcher:
             token=inst_token,
             resolve_merge_base=False,
         )
-        references_stable = (
-            latest_pr.base_sha == pr_info.base_sha and latest_pr.head_sha == pr_info.head_sha
-        )
-        if not references_stable:
+        if latest_pr.base_sha != expected_base_sha or latest_pr.head_sha != expected_head_sha:
             raise PullRequestConsistencyError(
                 f"Pull request #{pull_request_number} references changed while generating snapshot.",
                 detail="Base or head commit SHA changed between PR retrieval and snapshot completion.",
             )
+
+    async def _build_snapshot_once(
+        self,
+        *,
+        resolved_installation_id: int,
+        clean_owner: str,
+        clean_repo: str,
+        repo_full_name: str,
+        repo_size_kb: int | None,
+        pull_request_number: int,
+        allow_target_base_fallback: bool,
+    ) -> SnapshotBuildResult:
+        started_at = time.monotonic()
+        inst_token = await self._token_manager.get_token(resolved_installation_id)
+
+        pr_info = await self._pull_request_service.get_pull_request(
+            clean_owner,
+            clean_repo,
+            pull_request_number,
+            token=inst_token,
+            resolve_merge_base=True,
+        )
+        if not pr_info.merge_base_resolved and not allow_target_base_fallback:
+            raise GitHubValidationError(
+                f"Unable to resolve merge-base commit SHA for pull request #{pull_request_number}."
+            )
+
+        files_result = await self._pull_request_service.list_pull_request_files(
+            clean_owner,
+            clean_repo,
+            pull_request_number,
+            token=inst_token,
+            expected_changed_files=pr_info.changed_files_count,
+        )
+
+        target_base_ref = pr_info.base_sha
+        comparison_mode = "merge_base" if pr_info.merge_base_sha else "target_base_fallback"
+        base_ref = pr_info.merge_base_sha or pr_info.base_sha
+        head_ref = pr_info.head_sha
+
+        warnings: list[str] = [*pr_info.warnings, *files_result.warnings]
+        if pr_info.is_fork:
+            warnings.append(
+                "Pull request originates from a fork; head snapshot is retrieved only if head objects are accessible."
+            )
+
+        excluded_non_source_changed: list[str] = []
+        snapshot_changed_files, prioritized_paths = _normalize_changed_files_for_snapshot(
+            files_result.files,
+            warnings=warnings,
+            excluded_non_source=excluded_non_source_changed,
+        )
+
+        base_tree, head_tree, head_tree_failed = await self._resolve_pr_trees(
+            clean_owner=clean_owner,
+            clean_repo=clean_repo,
+            repo_full_name=repo_full_name,
+            base_ref=base_ref,
+            head_ref=head_ref,
+            is_fork=pr_info.is_fork,
+            head_repo_full_name=pr_info.head_repo_full_name,
+            pull_request_number=pull_request_number,
+            inst_token=inst_token,
+            warnings=warnings,
+        )
+        tree_truncated = base_tree.truncated or bool(head_tree and head_tree.truncated)
+
+        skipped_files: list[str] = []
+        excluded_files: list[str] = []
+        failed_files: list[str] = []
+        max_file_bytes = self._settings.MAX_SOURCE_FILE_SIZE_KB * 1024
+        max_files = self._settings.MAX_SOURCE_FILES
+
+        base_entries, base_files_truncated = await self._select_tree_entries(
+            base_tree,
+            prioritized_paths=prioritized_paths,
+            max_files=max_files,
+            max_file_bytes=max_file_bytes,
+            skipped_files=skipped_files,
+            excluded_files=excluded_files,
+            warnings=warnings,
+        )
+        head_entries: dict[str, TreeEntry] = {}
+        head_files_truncated = False
+        if head_tree is not None:
+            head_entries, head_files_truncated = await self._select_tree_entries(
+                head_tree,
+                prioritized_paths=prioritized_paths,
+                max_files=max_files,
+                max_file_bytes=max_file_bytes,
+                skipped_files=skipped_files,
+                excluded_files=excluded_files,
+                warnings=warnings,
+            )
+
+        semaphore = asyncio.Semaphore(self._concurrency_limit)
+        (
+            blob_cache,
+            failed_blob_shas,
+            total_fetched_bytes,
+            blob_reuse_count,
+            budget_exceeded,
+        ) = await self._fetch_deduplicated_blobs(
+            clean_owner=clean_owner,
+            clean_repo=clean_repo,
+            base_entries=base_entries,
+            head_entries=head_entries,
+            inst_token=inst_token,
+            semaphore=semaphore,
+            warnings=warnings,
+        )
+
+        base_files = self._populate_revision_files(
+            base_entries,
+            revision_label="base",
+            blob_cache=blob_cache,
+            failed_blob_shas=failed_blob_shas,
+            skipped_files=skipped_files,
+            failed_files=failed_files,
+            warnings=warnings,
+        )
+        head_files = self._populate_revision_files(
+            head_entries,
+            revision_label="head",
+            blob_cache=blob_cache,
+            failed_blob_shas=failed_blob_shas,
+            skipped_files=skipped_files,
+            failed_files=failed_files,
+            warnings=warnings,
+        )
+
+        total_fetched_bytes, missing_budget, content_fetch_errors = (
+            await self._fill_all_missing_changed_files(
+                clean_owner=clean_owner,
+                clean_repo=clean_repo,
+                snapshot_changed_files=snapshot_changed_files,
+                base_ref=base_ref,
+                head_ref=head_ref,
+                base_files=base_files,
+                head_files=head_files,
+                inst_token=inst_token,
+                semaphore=semaphore,
+                total_fetched_bytes=total_fetched_bytes,
+                skipped_files=skipped_files,
+                failed_files=failed_files,
+                warnings=warnings,
+            )
+        )
+        budget_exceeded = budget_exceeded or missing_budget
+
+        await self._verify_references_stable(
+            clean_owner=clean_owner,
+            clean_repo=clean_repo,
+            pull_request_number=pull_request_number,
+            expected_base_sha=pr_info.base_sha,
+            expected_head_sha=pr_info.head_sha,
+            inst_token=inst_token,
+        )
+        references_stable = True
 
         unique_paths = set(base_files.keys()) | set(head_files.keys())
         files_truncated = (
