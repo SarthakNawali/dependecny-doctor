@@ -5,6 +5,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
+from backend.main import create_app as create_analysis_app
 from cloud.config import Settings
 from cloud.dependencies import ServiceContainer
 from cloud.github.models import GitHubUserInfo
@@ -151,6 +152,16 @@ async def test_snapshot_endpoint_end_to_end_and_error_cases(test_settings: Setti
             assert data["metadata"]["snapshot_complete"] is True
             assert "ghs_secret_inst_token" not in resp.text
             assert "ghu_secret_user_token" not in resp.text
+
+            # Send the exact cloud response through the local analyzer.
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=create_analysis_app()),
+                base_url="http://localhost",
+            ) as analyzer:
+                result = await analyzer.post("/analyze/github", json=data)
+            assert result.status_code == 200
+            assert result.json()["analysis"]["direct_files"] == ["src/checkout.ts"]
+            assert result.json()["graph"]["edges"][0]["target"] == "src/auth.ts"
 
             # Unauthorized private repository rejected
             unauth_repo = await client.post(

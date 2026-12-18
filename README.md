@@ -275,3 +275,77 @@ this analysis. Inspect `issues` when `complete` is false. Examples include
 skipped input, parse failures, unresolved imports, spreads, computed keys
 and return values delegated to another function. A complete report covers
 the supported checks only.
+
+## FastAPI analysis service
+
+From the project root, start the API in the shared virtual environment.
+
+```sh
+source .venv/bin/activate
+python -m backend.main
+```
+
+The service reads `BACKEND_HOST` and `BACKEND_PORT` from the environment
+or root `.env`. Defaults are `127.0.0.1` and `8000`. Open
+[interactive API docs](http://127.0.0.1:8000/docs) or
+[OpenAPI JSON](http://127.0.0.1:8000/openapi.json). Keep this unauthenticated
+service on loopback and use trusted repositories. Local requests can run Git
+and read files with the server user's permissions. Do not expose it through
+a public proxy.
+
+| Method and path | Request | Result |
+| --- | --- | --- |
+| `GET /health` | No body | Service name, version and status |
+| `POST /analyze/local` | [Git root on the API machine](shared/examples/local-analysis.json) | HEAD compared with the working tree, including untracked files |
+| `POST /analyze/github` | [GitHub snapshot](shared/examples/github-analysis.json) | Pull request base compared with its head |
+
+### Try both requests
+
+Open a second terminal in the project root. The temporary demo contains
+intentional breaking changes. Its response should show high risk and six
+affected files. Prefer absolute local paths. Relative paths such as `.`
+resolve from the server's working directory.
+
+```sh
+source .venv/bin/activate
+demo=$(python scripts/create_demo.py)
+curl -sS http://127.0.0.1:8000/health
+python -c 'import json,sys; print(json.dumps({"repository_path":sys.argv[1]}))' "$demo" |
+  curl -sS -H 'Content-Type: application/json' --data-binary @- \
+    'http://127.0.0.1:8000/analyze/local?focus=src/auth.ts'
+
+curl -sS -H 'Content-Type: application/json' \
+  --data-binary @shared/examples/github-analysis.json \
+  'http://127.0.0.1:8000/analyze/github?focus=src/user.ts'
+```
+
+For a real pull request, obtain a snapshot from the
+[GitHub service](docs/GITHUB_API.md) on port 8001 using `POST /github/snapshot`.
+Send the complete JSON response directly to `POST /analyze/github` on port
+8000. Keep GitHub credentials and session headers on the GitHub service.
+The analyzer works offline once it has the file maps. By default it accepts
+up to 2,000 files per GitHub revision and 1 MiB per file. Configure these
+limits with `SNAPSHOT_MAX_FILES` and `SNAPSHOT_MAX_FILE_KB`.
+
+### Response and errors
+
+The [request schema](shared/schemas/analysis-request.json) covers the two
+request bodies. The [response schema](shared/schemas/analysis-response.json)
+includes repository and revision identifiers, the `graph` for the analyzed
+head files and the `analysis` impact report. The optional `focus` query takes
+a repository-relative POSIX path. It populates `graph.focus` without narrowing
+the impact analysis. A partial analysis returns HTTP 200 with
+`analysis.complete` set to false. Inspect `analysis.issues` for details.
+
+Error bodies contain `error` (a stable code) and `detail` (a message).
+The API excludes request bodies and Git command output from errors.
+
+| HTTP status | Meaning |
+| --- | --- |
+| 400 | Invalid Git root or unreadable working tree |
+| 403 | Local access denied |
+| 404 | Missing repository path or focus file |
+| 409 | Unresolved merge conflict |
+| 413 | GitHub snapshot exceeds configured limits |
+| 422 | Invalid JSON, request fields, paths or inconsistent metadata |
+| 500 | Unexpected analysis failure |

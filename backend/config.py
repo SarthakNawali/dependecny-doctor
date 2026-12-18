@@ -18,4 +18,6 @@ class Settings(BaseSettings):
     DEBUG: bool = False
     BACKEND_HOST: str = "127.0.0.1"
     BACKEND_PORT: int = Field(default=8000, ge=1, le=65535)
+    SNAPSHOT_MAX_FILES: int = Field(default=2000, ge=1)
+    SNAPSHOT_MAX_FILE_KB: int = Field(default=1024, ge=1)
     AI_ENABLED: bool = False

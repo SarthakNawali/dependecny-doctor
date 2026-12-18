@@ -7,6 +7,10 @@ from git import Repo
 from git.exc import InvalidGitRepositoryError, NoSuchPathError
 
 
+class MergeConflictError(ValueError):
+    """The index contains multiple stages for one file."""
+
+
 def open_repository(path: str | Path) -> Repo:
     try:
         repo = Repo(Path(path).expanduser().resolve())
@@ -33,7 +37,7 @@ def entries(root: Path, ref: str | None = None) -> dict[str, tuple[str, str]]:
         header, path = record.split("\t", 1)
         mode, second, third = header.split()
         if not ref and third != "0":
-            raise ValueError(
+            raise MergeConflictError(
                 f"Resolve the Git merge conflict in {path} before analysis"
             )
         files[path] = (mode, third if ref else second)

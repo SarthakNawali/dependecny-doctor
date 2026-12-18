@@ -1,0 +1,260 @@
+{
+  "$defs": {
+    "GitHubAnalysisRequest": {
+      "additionalProperties": false,
+      "description": "The JSON returned by Developer 2's POST /github/snapshot.",
+      "properties": {
+        "source": {
+          "const": "github",
+          "title": "Source",
+          "type": "string"
+        },
+        "repository": {
+          "pattern": "^[^/\\s]+/[^/\\s]+$",
+          "title": "Repository",
+          "type": "string"
+        },
+        "pull_request_number": {
+          "exclusiveMinimum": 0,
+          "title": "Pull Request Number",
+          "type": "integer"
+        },
+        "base_ref": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Base Ref",
+          "type": "string"
+        },
+        "head_ref": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Head Ref",
+          "type": "string"
+        },
+        "target_base_ref": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Target Base Ref",
+          "type": "string"
+        },
+        "changed_files": {
+          "items": {
+            "$ref": "#/$defs/GitHubChange"
+          },
+          "title": "Changed Files",
+          "type": "array"
+        },
+        "base_files": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Base Files",
+          "type": "object"
+        },
+        "head_files": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Head Files",
+          "type": "object"
+        },
+        "metadata": {
+          "$ref": "#/$defs/GitHubMetadata"
+        }
+      },
+      "required": [
+        "source",
+        "repository",
+        "pull_request_number",
+        "base_ref",
+        "head_ref",
+        "target_base_ref",
+        "changed_files",
+        "base_files",
+        "head_files",
+        "metadata"
+      ],
+      "title": "GitHubAnalysisRequest",
+      "type": "object"
+    },
+    "GitHubChange": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "added",
+            "modified",
+            "renamed",
+            "deleted",
+            "removed",
+            "copied",
+            "changed",
+            "unchanged"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "previous_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Previous Path"
+        },
+        "additions": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Additions",
+          "type": "integer"
+        },
+        "deletions": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Deletions",
+          "type": "integer"
+        },
+        "patch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Patch"
+        },
+        "patch_available": {
+          "default": true,
+          "title": "Patch Available",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "status"
+      ],
+      "title": "GitHubChange",
+      "type": "object"
+    },
+    "GitHubMetadata": {
+      "additionalProperties": false,
+      "properties": {
+        "total_files": {
+          "minimum": 0,
+          "title": "Total Files",
+          "type": "integer"
+        },
+        "base_files_count": {
+          "minimum": 0,
+          "title": "Base Files Count",
+          "type": "integer"
+        },
+        "head_files_count": {
+          "minimum": 0,
+          "title": "Head Files Count",
+          "type": "integer"
+        },
+        "changed_files_count": {
+          "minimum": 0,
+          "title": "Changed Files Count",
+          "type": "integer"
+        },
+        "snapshot_complete": {
+          "title": "Snapshot Complete",
+          "type": "boolean"
+        },
+        "comparison_mode": {
+          "default": "merge_base",
+          "enum": [
+            "merge_base",
+            "target_base_fallback"
+          ],
+          "title": "Comparison Mode",
+          "type": "string"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Warnings",
+          "type": "array"
+        },
+        "skipped_files": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Skipped Files",
+          "type": "array"
+        },
+        "repository_size_kb": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Repository Size Kb"
+        },
+        "tree_truncated": {
+          "default": false,
+          "title": "Tree Truncated",
+          "type": "boolean"
+        },
+        "files_truncated": {
+          "default": false,
+          "title": "Files Truncated",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "total_files",
+        "base_files_count",
+        "head_files_count",
+        "changed_files_count",
+        "snapshot_complete",
+        "warnings"
+      ],
+      "title": "GitHubMetadata",
+      "type": "object"
+    },
+    "LocalAnalysisRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "repository_path": {
+          "description": "Git working tree root on the backend machine.",
+          "pattern": "^[^\\x00]*[^\\s\\x00][^\\x00]*$",
+          "title": "Repository Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository_path"
+      ],
+      "title": "LocalAnalysisRequest",
+      "type": "object"
+    }
+  },
+  "anyOf": [
+    {
+      "$ref": "#/$defs/LocalAnalysisRequest"
+    },
+    {
+      "$ref": "#/$defs/GitHubAnalysisRequest"
+    }
+  ]
+}

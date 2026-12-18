@@ -1,0 +1,29 @@
+{
+  "source": "github",
+  "repository": "example/checkout",
+  "pull_request_number": 7,
+  "base_ref": "base_sha",
+  "target_base_ref": "target_sha",
+  "head_ref": "head_sha",
+  "changed_files": [
+    { "path": "src/user.ts", "status": "modified", "additions": 1, "deletions": 1 }
+  ],
+  "base_files": {
+    "src/user.ts": "export function user(){ return {email:'a'} }",
+    "src/profile.ts": "import {user} from './user';\nexport const email = user().email",
+    "src/app.ts": "import './profile';"
+  },
+  "head_files": {
+    "src/user.ts": "export function user(){ return {address:'a'} }",
+    "src/profile.ts": "import {user} from './user';\nexport const email = user().email",
+    "src/app.ts": "import './profile';"
+  },
+  "metadata": {
+    "total_files": 3,
+    "base_files_count": 3,
+    "head_files_count": 3,
+    "changed_files_count": 1,
+    "snapshot_complete": true,
+    "warnings": []
+  }
+}

@@ -1,0 +1,795 @@
+{
+  "$defs": {
+    "AnalysisReport": {
+      "properties": {
+        "risk": {
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "title": "Risk",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "changes": {
+          "items": {
+            "$ref": "#/$defs/FileChange"
+          },
+          "title": "Changes",
+          "type": "array"
+        },
+        "impacts": {
+          "items": {
+            "$ref": "#/$defs/Impact"
+          },
+          "title": "Impacts",
+          "type": "array"
+        },
+        "direct_files": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Direct Files",
+          "type": "array"
+        },
+        "indirect_files": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Indirect Files",
+          "type": "array"
+        },
+        "blast_radius": {
+          "title": "Blast Radius",
+          "type": "integer"
+        },
+        "complete": {
+          "title": "Complete",
+          "type": "boolean"
+        },
+        "issues": {
+          "items": {
+            "$ref": "#/$defs/Issue"
+          },
+          "title": "Issues",
+          "type": "array"
+        }
+      },
+      "required": [
+        "risk",
+        "reason",
+        "changes",
+        "impacts",
+        "direct_files",
+        "indirect_files",
+        "blast_radius",
+        "complete",
+        "issues"
+      ],
+      "title": "AnalysisReport",
+      "type": "object"
+    },
+    "Binding": {
+      "properties": {
+        "imported": {
+          "title": "Imported",
+          "type": "string"
+        },
+        "local": {
+          "title": "Local",
+          "type": "string"
+        },
+        "type_only": {
+          "default": false,
+          "title": "Type Only",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "imported",
+        "local"
+      ],
+      "title": "Binding",
+      "type": "object"
+    },
+    "DependencyEdge": {
+      "properties": {
+        "source": {
+          "description": "File containing the import.",
+          "title": "Source",
+          "type": "string"
+        },
+        "target": {
+          "description": "Local file resolved by the parser.",
+          "title": "Target",
+          "type": "string"
+        },
+        "imports": {
+          "items": {
+            "$ref": "#/$defs/Import"
+          },
+          "minItems": 1,
+          "title": "Imports",
+          "type": "array"
+        }
+      },
+      "required": [
+        "source",
+        "target",
+        "imports"
+      ],
+      "title": "DependencyEdge",
+      "type": "object"
+    },
+    "DependencyGraph": {
+      "properties": {
+        "version": {
+          "const": 1,
+          "default": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "directed": {
+          "const": true,
+          "default": true,
+          "title": "Directed",
+          "type": "boolean"
+        },
+        "nodes": {
+          "items": {
+            "$ref": "#/$defs/FileNode"
+          },
+          "title": "Nodes",
+          "type": "array"
+        },
+        "edges": {
+          "items": {
+            "$ref": "#/$defs/DependencyEdge"
+          },
+          "title": "Edges",
+          "type": "array"
+        },
+        "circular_groups": {
+          "description": "Strongly connected components with cycles, including self-imports.",
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": "Circular Groups",
+          "type": "array"
+        },
+        "focus": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileNeighborhood"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Warnings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "nodes",
+        "edges",
+        "circular_groups"
+      ],
+      "title": "DependencyGraph",
+      "type": "object"
+    },
+    "Diagnostic": {
+      "properties": {
+        "line": {
+          "title": "Line",
+          "type": "integer"
+        },
+        "column": {
+          "title": "Column",
+          "type": "integer"
+        },
+        "start_byte": {
+          "title": "Start Byte",
+          "type": "integer"
+        },
+        "end_byte": {
+          "title": "End Byte",
+          "type": "integer"
+        },
+        "code": {
+          "enum": [
+            "syntax_error",
+            "unresolved_import",
+            "dynamic_import",
+            "unsupported_export"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "line",
+        "column",
+        "start_byte",
+        "end_byte",
+        "code",
+        "message"
+      ],
+      "title": "Diagnostic",
+      "type": "object"
+    },
+    "Evidence": {
+      "properties": {
+        "code": {
+          "enum": [
+            "missing_module",
+            "missing_export",
+            "removed_field",
+            "not_callable"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "line": {
+          "title": "Line",
+          "type": "integer"
+        },
+        "symbol": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Symbol"
+        },
+        "field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Field"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "line",
+        "message"
+      ],
+      "title": "Evidence",
+      "type": "object"
+    },
+    "FileChange": {
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "previous_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Previous Path"
+        },
+        "status": {
+          "enum": [
+            "added",
+            "removed",
+            "modified",
+            "renamed"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "symbols": {
+          "items": {
+            "$ref": "#/$defs/SymbolChange"
+          },
+          "title": "Symbols",
+          "type": "array"
+        },
+        "risk": {
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "title": "Risk",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "status",
+        "symbols",
+        "risk",
+        "reason"
+      ],
+      "title": "FileChange",
+      "type": "object"
+    },
+    "FileNeighborhood": {
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "dependencies": {
+          "$ref": "#/$defs/Reachability"
+        },
+        "dependents": {
+          "$ref": "#/$defs/Reachability"
+        }
+      },
+      "required": [
+        "path",
+        "dependencies",
+        "dependents"
+      ],
+      "title": "FileNeighborhood",
+      "type": "object"
+    },
+    "FileNode": {
+      "properties": {
+        "id": {
+          "description": "Repository-relative POSIX path.",
+          "title": "Id",
+          "type": "string"
+        },
+        "diagnostics": {
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          },
+          "title": "Diagnostics",
+          "type": "array"
+        },
+        "other_imports": {
+          "description": "External, unresolved and computed imports without a local target.",
+          "items": {
+            "$ref": "#/$defs/Import"
+          },
+          "title": "Other Imports",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "diagnostics",
+        "other_imports"
+      ],
+      "title": "FileNode",
+      "type": "object"
+    },
+    "Impact": {
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        },
+        "relation": {
+          "enum": [
+            "direct",
+            "indirect"
+          ],
+          "title": "Relation",
+          "type": "string"
+        },
+        "chain": {
+          "description": "Importer to changed dependency, in edge order.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Chain",
+          "type": "array"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/Evidence"
+          },
+          "title": "Evidence",
+          "type": "array"
+        },
+        "risk": {
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "title": "Risk",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "source",
+        "relation",
+        "chain",
+        "evidence",
+        "risk",
+        "reason"
+      ],
+      "title": "Impact",
+      "type": "object"
+    },
+    "Import": {
+      "properties": {
+        "line": {
+          "title": "Line",
+          "type": "integer"
+        },
+        "column": {
+          "title": "Column",
+          "type": "integer"
+        },
+        "start_byte": {
+          "title": "Start Byte",
+          "type": "integer"
+        },
+        "end_byte": {
+          "title": "End Byte",
+          "type": "integer"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source"
+        },
+        "kind": {
+          "enum": [
+            "import",
+            "reexport",
+            "require",
+            "dynamic"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "bindings": {
+          "items": {
+            "$ref": "#/$defs/Binding"
+          },
+          "title": "Bindings",
+          "type": "array"
+        },
+        "resolution": {
+          "enum": [
+            "resolved",
+            "external",
+            "unresolved",
+            "dynamic"
+          ],
+          "title": "Resolution",
+          "type": "string"
+        },
+        "resolved_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resolved Path"
+        }
+      },
+      "required": [
+        "line",
+        "column",
+        "start_byte",
+        "end_byte",
+        "source",
+        "kind",
+        "resolution"
+      ],
+      "title": "Import",
+      "type": "object"
+    },
+    "Issue": {
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Path"
+        },
+        "line": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Line"
+        },
+        "revision": {
+          "anyOf": [
+            {
+              "enum": [
+                "base",
+                "head"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Revision"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "title": "Issue",
+      "type": "object"
+    },
+    "Reachability": {
+      "properties": {
+        "direct": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Direct",
+          "type": "array"
+        },
+        "indirect": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Indirect",
+          "type": "array"
+        }
+      },
+      "required": [
+        "direct",
+        "indirect"
+      ],
+      "title": "Reachability",
+      "type": "object"
+    },
+    "SymbolChange": {
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "exported": {
+          "title": "Exported",
+          "type": "boolean"
+        },
+        "status": {
+          "enum": [
+            "added",
+            "removed",
+            "modified",
+            "renamed"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "previous_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Previous Name"
+        },
+        "previous_kind": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Previous Kind"
+        },
+        "base_line": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Base Line"
+        },
+        "head_line": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Head Line"
+        },
+        "before_return": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Before Return"
+        },
+        "after_return": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "After Return"
+        },
+        "removed_fields": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Removed Fields",
+          "type": "array"
+        },
+        "added_fields": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Added Fields",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "exported",
+        "status"
+      ],
+      "title": "SymbolChange",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "source": {
+      "enum": [
+        "local",
+        "github"
+      ],
+      "title": "Source",
+      "type": "string"
+    },
+    "repository": {
+      "title": "Repository",
+      "type": "string"
+    },
+    "base_ref": {
+      "title": "Base Ref",
+      "type": "string"
+    },
+    "head_ref": {
+      "title": "Head Ref",
+      "type": "string"
+    },
+    "pull_request_number": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Pull Request Number"
+    },
+    "graph": {
+      "$ref": "#/$defs/DependencyGraph"
+    },
+    "analysis": {
+      "$ref": "#/$defs/AnalysisReport"
+    }
+  },
+  "required": [
+    "source",
+    "repository",
+    "base_ref",
+    "head_ref",
+    "pull_request_number",
+    "graph",
+    "analysis"
+  ],
+  "title": "AnalysisResponse",
+  "type": "object"
+}
