@@ -151,3 +151,127 @@ print(parsed["src/main.ts"].model_dump_json(indent=2))
   produce diagnostics while other files continue to parse. Bare packages
   and path aliases are classified as external. This syntax pass does not
   run the TypeScript type checker, evaluate code or resolve runtime bindings.
+
+## Build a file dependency graph
+
+Run the graph CLI from the project root with the virtual environment active.
+
+```sh
+demo=$(python scripts/create_demo.py)
+python -m backend.core.graph "$demo" --revision head --focus src/dashboard.ts
+```
+
+The CLI prints a [versioned JSON graph](shared/schemas/dependency-graph.json).
+See the [example response](shared/examples/dependency-graph.json) for the
+shape consumed by the extension. Pass `base`, `index` or `head` to select
+the same revisions as the parser. Omit `--focus` for a graph without a
+selected file. Save redirected JSON outside the scanned repository.
+
+Each file has a repository-relative path as its node ID. An edge points
+from the **importer** to the **imported file**. Repeated imports share one
+edge with separate entries in `imports` for their source locations, kinds
+and bindings. A file without imports or consumers remains in the graph.
+JSON files can be targets. Type-only imports, re-exports, static-string
+dynamic imports and direct require calls count as dependencies.
+
+For a selected file, `focus.dependencies` follows outgoing edges and
+`focus.dependents` follows incoming edges. In the demo, dashboard imports
+orders and profile directly and reaches auth indirectly through profile.
+A direct edge takes precedence over longer paths. Neither list includes
+the selected file. The graph retains self-import edges.
+
+`circular_groups` lists sets of mutually reachable files, including
+single-file self-imports. Each group is sorted by path, so its order
+does not describe a traversal. Check `warnings` for skipped snapshot files
+and each node's `diagnostics` and `other_imports` for analysis gaps.
+Unresolved, computed and external imports do not create local edges.
+
+### Python integration
+
+Use the same functions for local and GitHub snapshot file maps. Build
+each revision separately so a deleted module remains visible in the base.
+
+```python
+from backend.core.graph import build_graph, dependents, serialize_graph
+
+def graph_for_snapshot(snapshot):
+    graph = build_graph(snapshot.head_files)
+    return serialize_graph(graph, warnings=snapshot.metadata.warnings).model_dump_json()
+
+graph = build_graph({"auth.ts": "", "profile.ts": "import './auth';"})
+assert dependents(graph, "auth.ts").direct == ["profile.ts"]
+```
+
+If Phase 2 results are already available, call
+`build_parsed_graph(parsed, paths=files)` to reuse them and include
+unparsed files. The graph is a NetworkX `DiGraph`. Querying an unknown
+path raises `networkx.NodeNotFound`.
+
+## Analyze the impact of changes
+
+Run from the project root with the virtual environment active. The CLI compares
+the last commit with the working tree, including staged and untracked files.
+
+```sh
+demo=$(python scripts/create_demo.py)
+python -m backend.core.analysis "$demo"
+```
+
+The demo changes the result of `requireUser` from `{ email }` to `{ address }`.
+The report points to stale reads at `src/checkout.ts:8` and
+`tests/auth.test.ts:5`. The updated profile is reachable from the change
+but has no stale read. See the [JSON schema](shared/schemas/analysis-report.json)
+and a [short example](shared/examples/analysis-report.json).
+
+Use the Python API with a local or GitHub snapshot. For a partial snapshot,
+use `analyze_snapshot` so the analyzer can account for missing files and warnings.
+
+```python
+from backend.core.pipeline import analyze_files, analyze_snapshot
+from backend.integrations.repository_loader import load_local_snapshot
+
+snapshot = load_local_snapshot(".")
+report = analyze_snapshot(snapshot)
+print(report.risk, report.blast_radius, report.complete)
+for impact in report.impacts:
+    for site in impact.evidence:
+        print(impact.path, site.line, site.message)
+
+# For complete file maps, compare staged content with HEAD separately.
+staged = analyze_files(snapshot.base_files, snapshot.index_files)
+```
+
+### Reading an impact report
+
+- `changes` describes each changed file and its top-level declarations,
+  class methods and public symbols. Line numbers refer to the indicated
+  revision. A rename is inferred only when a unique removed declaration
+  matches a unique added declaration apart from its name. Other pairs
+  remain separate removals and additions.
+- `impacts` gives one shortest import chain per changed source and reachable
+  consumer. The analyzer follows current imports. For deleted or moved
+  modules it also checks unresolved imports against their original targets.
+  A chain is evidence of potential impact. Specific stale uses appear in
+  `evidence` with one-based working-tree line numbers.
+- `blast_radius` counts distinct current consumers, including tests. A changed
+  file can be counted as a consumer of another change. A file never counts
+  itself. A file reached directly and indirectly appears only in `direct_files`
+  in the summary. Both paths can appear under different sources in `impacts`.
+
+### Risk rules and limits
+
+| Overall risk | Highest applicable finding |
+| --- | --- |
+| High | A current consumer still references a missing module, missing export or removed return field, or calls a newly converted class as a function. |
+| Medium | A potential contract break, direct dependency on a modified implementation, or incomplete analysis needs review. |
+| Low | No stronger finding, for example an isolated addition or formatting edit. |
+
+The score is a static review heuristic. Return comparisons support a single
+consistent literal shape across explicit returns, including shallow object
+keys, arrays, primitives, null and void. Direct reads, destructuring and
+simple local `const` bindings are supported. Nested values, full control flow,
+runtime types, aliases across functions and package resolution are outside
+this analysis. Inspect `issues` when `complete` is false. Examples include
+skipped input, parse failures, unresolved imports, spreads, computed keys
+and return values delegated to another function. A complete report covers
+the supported checks only.

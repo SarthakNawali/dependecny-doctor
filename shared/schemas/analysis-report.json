@@ -1,0 +1,424 @@
+{
+  "$defs": {
+    "Evidence": {
+      "properties": {
+        "code": {
+          "enum": [
+            "missing_module",
+            "missing_export",
+            "removed_field",
+            "not_callable"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "line": {
+          "title": "Line",
+          "type": "integer"
+        },
+        "symbol": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Symbol"
+        },
+        "field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Field"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "line",
+        "message"
+      ],
+      "title": "Evidence",
+      "type": "object"
+    },
+    "FileChange": {
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "previous_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Previous Path"
+        },
+        "status": {
+          "enum": [
+            "added",
+            "removed",
+            "modified",
+            "renamed"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "symbols": {
+          "items": {
+            "$ref": "#/$defs/SymbolChange"
+          },
+          "title": "Symbols",
+          "type": "array"
+        },
+        "risk": {
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "title": "Risk",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "status",
+        "symbols",
+        "risk",
+        "reason"
+      ],
+      "title": "FileChange",
+      "type": "object"
+    },
+    "Impact": {
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        },
+        "relation": {
+          "enum": [
+            "direct",
+            "indirect"
+          ],
+          "title": "Relation",
+          "type": "string"
+        },
+        "chain": {
+          "description": "Importer to changed dependency, in edge order.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Chain",
+          "type": "array"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/Evidence"
+          },
+          "title": "Evidence",
+          "type": "array"
+        },
+        "risk": {
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "title": "Risk",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "source",
+        "relation",
+        "chain",
+        "evidence",
+        "risk",
+        "reason"
+      ],
+      "title": "Impact",
+      "type": "object"
+    },
+    "Issue": {
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Path"
+        },
+        "line": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Line"
+        },
+        "revision": {
+          "anyOf": [
+            {
+              "enum": [
+                "base",
+                "head"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Revision"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "title": "Issue",
+      "type": "object"
+    },
+    "SymbolChange": {
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "exported": {
+          "title": "Exported",
+          "type": "boolean"
+        },
+        "status": {
+          "enum": [
+            "added",
+            "removed",
+            "modified",
+            "renamed"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "previous_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Previous Name"
+        },
+        "previous_kind": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Previous Kind"
+        },
+        "base_line": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Base Line"
+        },
+        "head_line": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Head Line"
+        },
+        "before_return": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Before Return"
+        },
+        "after_return": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "After Return"
+        },
+        "removed_fields": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Removed Fields",
+          "type": "array"
+        },
+        "added_fields": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Added Fields",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "exported",
+        "status"
+      ],
+      "title": "SymbolChange",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "risk": {
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "title": "Risk",
+      "type": "string"
+    },
+    "reason": {
+      "title": "Reason",
+      "type": "string"
+    },
+    "changes": {
+      "items": {
+        "$ref": "#/$defs/FileChange"
+      },
+      "title": "Changes",
+      "type": "array"
+    },
+    "impacts": {
+      "items": {
+        "$ref": "#/$defs/Impact"
+      },
+      "title": "Impacts",
+      "type": "array"
+    },
+    "direct_files": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Direct Files",
+      "type": "array"
+    },
+    "indirect_files": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Indirect Files",
+      "type": "array"
+    },
+    "blast_radius": {
+      "title": "Blast Radius",
+      "type": "integer"
+    },
+    "complete": {
+      "title": "Complete",
+      "type": "boolean"
+    },
+    "issues": {
+      "items": {
+        "$ref": "#/$defs/Issue"
+      },
+      "title": "Issues",
+      "type": "array"
+    }
+  },
+  "required": [
+    "risk",
+    "reason",
+    "changes",
+    "impacts",
+    "direct_files",
+    "indirect_files",
+    "blast_radius",
+    "complete",
+    "issues"
+  ],
+  "title": "AnalysisReport",
+  "type": "object"
+}

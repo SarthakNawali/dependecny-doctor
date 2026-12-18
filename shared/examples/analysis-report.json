@@ -1,0 +1,77 @@
+{
+  "risk": "high",
+  "reason": "profile.ts — A current consumer still uses a missing or incompatible contract.",
+  "changes": [
+    {
+      "path": "user.ts",
+      "previous_path": null,
+      "status": "modified",
+      "symbols": [
+        {
+          "name": "user",
+          "kind": "function",
+          "exported": true,
+          "status": "modified",
+          "previous_name": null,
+          "previous_kind": null,
+          "base_line": 1,
+          "head_line": 1,
+          "before_return": "object",
+          "after_return": "object",
+          "removed_fields": [
+            "email"
+          ],
+          "added_fields": [
+            "address"
+          ]
+        }
+      ],
+      "risk": "medium",
+      "reason": "The contract of user changed."
+    }
+  ],
+  "impacts": [
+    {
+      "path": "app.ts",
+      "source": "user.ts",
+      "relation": "indirect",
+      "chain": [
+        "app.ts",
+        "profile.ts",
+        "user.ts"
+      ],
+      "evidence": [],
+      "risk": "medium",
+      "reason": "A dependency path reaches a potentially breaking change."
+    },
+    {
+      "path": "profile.ts",
+      "source": "user.ts",
+      "relation": "direct",
+      "chain": [
+        "profile.ts",
+        "user.ts"
+      ],
+      "evidence": [
+        {
+          "code": "removed_field",
+          "line": 2,
+          "symbol": "user",
+          "field": "email",
+          "message": "user no longer returns email"
+        }
+      ],
+      "risk": "high",
+      "reason": "A current consumer still uses a missing or incompatible contract."
+    }
+  ],
+  "direct_files": [
+    "profile.ts"
+  ],
+  "indirect_files": [
+    "app.ts"
+  ],
+  "blast_radius": 2,
+  "complete": true,
+  "issues": []
+}

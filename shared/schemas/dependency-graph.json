@@ -1,0 +1,321 @@
+{
+  "$defs": {
+    "Binding": {
+      "properties": {
+        "imported": {
+          "title": "Imported",
+          "type": "string"
+        },
+        "local": {
+          "title": "Local",
+          "type": "string"
+        },
+        "type_only": {
+          "default": false,
+          "title": "Type Only",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "imported",
+        "local"
+      ],
+      "title": "Binding",
+      "type": "object"
+    },
+    "DependencyEdge": {
+      "properties": {
+        "source": {
+          "description": "File containing the import.",
+          "title": "Source",
+          "type": "string"
+        },
+        "target": {
+          "description": "Local file resolved by the parser.",
+          "title": "Target",
+          "type": "string"
+        },
+        "imports": {
+          "items": {
+            "$ref": "#/$defs/Import"
+          },
+          "minItems": 1,
+          "title": "Imports",
+          "type": "array"
+        }
+      },
+      "required": [
+        "source",
+        "target",
+        "imports"
+      ],
+      "title": "DependencyEdge",
+      "type": "object"
+    },
+    "Diagnostic": {
+      "properties": {
+        "line": {
+          "title": "Line",
+          "type": "integer"
+        },
+        "column": {
+          "title": "Column",
+          "type": "integer"
+        },
+        "start_byte": {
+          "title": "Start Byte",
+          "type": "integer"
+        },
+        "end_byte": {
+          "title": "End Byte",
+          "type": "integer"
+        },
+        "code": {
+          "enum": [
+            "syntax_error",
+            "unresolved_import",
+            "dynamic_import",
+            "unsupported_export"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "line",
+        "column",
+        "start_byte",
+        "end_byte",
+        "code",
+        "message"
+      ],
+      "title": "Diagnostic",
+      "type": "object"
+    },
+    "FileNeighborhood": {
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "dependencies": {
+          "$ref": "#/$defs/Reachability"
+        },
+        "dependents": {
+          "$ref": "#/$defs/Reachability"
+        }
+      },
+      "required": [
+        "path",
+        "dependencies",
+        "dependents"
+      ],
+      "title": "FileNeighborhood",
+      "type": "object"
+    },
+    "FileNode": {
+      "properties": {
+        "id": {
+          "description": "Repository-relative POSIX path.",
+          "title": "Id",
+          "type": "string"
+        },
+        "diagnostics": {
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          },
+          "title": "Diagnostics",
+          "type": "array"
+        },
+        "other_imports": {
+          "description": "External, unresolved and computed imports without a local target.",
+          "items": {
+            "$ref": "#/$defs/Import"
+          },
+          "title": "Other Imports",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "diagnostics",
+        "other_imports"
+      ],
+      "title": "FileNode",
+      "type": "object"
+    },
+    "Import": {
+      "properties": {
+        "line": {
+          "title": "Line",
+          "type": "integer"
+        },
+        "column": {
+          "title": "Column",
+          "type": "integer"
+        },
+        "start_byte": {
+          "title": "Start Byte",
+          "type": "integer"
+        },
+        "end_byte": {
+          "title": "End Byte",
+          "type": "integer"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source"
+        },
+        "kind": {
+          "enum": [
+            "import",
+            "reexport",
+            "require",
+            "dynamic"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "bindings": {
+          "items": {
+            "$ref": "#/$defs/Binding"
+          },
+          "title": "Bindings",
+          "type": "array"
+        },
+        "resolution": {
+          "enum": [
+            "resolved",
+            "external",
+            "unresolved",
+            "dynamic"
+          ],
+          "title": "Resolution",
+          "type": "string"
+        },
+        "resolved_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resolved Path"
+        }
+      },
+      "required": [
+        "line",
+        "column",
+        "start_byte",
+        "end_byte",
+        "source",
+        "kind",
+        "resolution"
+      ],
+      "title": "Import",
+      "type": "object"
+    },
+    "Reachability": {
+      "properties": {
+        "direct": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Direct",
+          "type": "array"
+        },
+        "indirect": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Indirect",
+          "type": "array"
+        }
+      },
+      "required": [
+        "direct",
+        "indirect"
+      ],
+      "title": "Reachability",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "version": {
+      "const": 1,
+      "default": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "directed": {
+      "const": true,
+      "default": true,
+      "title": "Directed",
+      "type": "boolean"
+    },
+    "nodes": {
+      "items": {
+        "$ref": "#/$defs/FileNode"
+      },
+      "title": "Nodes",
+      "type": "array"
+    },
+    "edges": {
+      "items": {
+        "$ref": "#/$defs/DependencyEdge"
+      },
+      "title": "Edges",
+      "type": "array"
+    },
+    "circular_groups": {
+      "description": "Strongly connected components with cycles, including self-imports.",
+      "items": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "title": "Circular Groups",
+      "type": "array"
+    },
+    "focus": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FileNeighborhood"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "warnings": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Warnings",
+      "type": "array"
+    }
+  },
+  "required": [
+    "nodes",
+    "edges",
+    "circular_groups"
+  ],
+  "title": "DependencyGraph",
+  "type": "object"
+}

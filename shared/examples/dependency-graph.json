@@ -1,0 +1,80 @@
+{
+  "version": 1,
+  "directed": true,
+  "nodes": [
+    {
+      "id": "src/auth.ts",
+      "diagnostics": [],
+      "other_imports": []
+    },
+    {
+      "id": "src/main.ts",
+      "diagnostics": [],
+      "other_imports": []
+    },
+    {
+      "id": "src/profile.ts",
+      "diagnostics": [],
+      "other_imports": []
+    }
+  ],
+  "edges": [
+    {
+      "source": "src/main.ts",
+      "target": "src/profile.ts",
+      "imports": [
+        {
+          "line": 1,
+          "column": 1,
+          "start_byte": 0,
+          "end_byte": 19,
+          "source": "./profile",
+          "kind": "import",
+          "bindings": [],
+          "resolution": "resolved",
+          "resolved_path": "src/profile.ts"
+        }
+      ]
+    },
+    {
+      "source": "src/profile.ts",
+      "target": "src/auth.ts",
+      "imports": [
+        {
+          "line": 1,
+          "column": 1,
+          "start_byte": 0,
+          "end_byte": 30,
+          "source": "./auth",
+          "kind": "import",
+          "bindings": [
+            {
+              "imported": "user",
+              "local": "user",
+              "type_only": false
+            }
+          ],
+          "resolution": "resolved",
+          "resolved_path": "src/auth.ts"
+        }
+      ]
+    }
+  ],
+  "circular_groups": [],
+  "focus": {
+    "path": "src/main.ts",
+    "dependencies": {
+      "direct": [
+        "src/profile.ts"
+      ],
+      "indirect": [
+        "src/auth.ts"
+      ]
+    },
+    "dependents": {
+      "direct": [],
+      "indirect": []
+    }
+  },
+  "warnings": []
+}
