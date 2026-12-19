@@ -36,6 +36,14 @@ jobs:
         with:
           node-version: "20"
 
+      - name: Install webview dependencies
+        if: steps.check_ext.outputs.ready == 'true' && hashFiles('extension/webview/package.json') != ''
+        working-directory: extension/webview
+        run: |
+          if [ -s package.json ]; then
+            npm ci
+          fi
+
       - name: Install and test extension
         if: steps.check_ext.outputs.ready == 'true'
         working-directory: extension

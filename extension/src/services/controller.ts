@@ -1,0 +1,563 @@
+import * as vscode from "vscode";
+import { DiagnosisFinding } from "../types/analysis";
+import { readExtensionConfig } from "../types/configuration";
+import { WebviewToExtensionMessage } from "../types/messages";
+import { DependencyDoctorError, toUserErrorMessage } from "../utils/errors";
+import { logger } from "../utils/logger";
+import { resolveSafeWorkspacePath } from "../utils/pathUtils";
+import { AnalysisService } from "./analysisService";
+import { AnalysisStateService } from "./analysisStateService";
+import { AuthenticationService } from "./authenticationService";
+import { BackendHealthService } from "./backendHealthService";
+import { GithubService } from "./githubService";
+import { getBackendStartupCommand } from "./pythonService";
+import { WorkspaceService } from "./workspaceService";
+
+export class DependencyDoctorController implements vscode.Disposable {
+  private openGraphPanelCallback: (() => void) | undefined;
+  private healthCheckInFlight: Promise<void> | null = null;
+  private healthPollTimer: NodeJS.Timeout | undefined;
+  private disposed = false;
+
+  constructor(
+    private readonly state: AnalysisStateService,
+    private readonly healthService: BackendHealthService,
+    private readonly authService: AuthenticationService,
+    private readonly githubService: GithubService,
+    private readonly analysisService: AnalysisService,
+    private readonly workspaceService: WorkspaceService,
+  ) {}
+
+  public dispose(): void {
+    this.disposed = true;
+    if (this.healthPollTimer) {
+      clearInterval(this.healthPollTimer);
+      this.healthPollTimer = undefined;
+    }
+  }
+
+  public setOpenGraphPanelCallback(cb: () => void): void {
+    this.openGraphPanelCallback = cb;
+  }
+
+  public async initialize(): Promise<void> {
+    this.refreshWorkspaces();
+    const config = readExtensionConfig();
+    this.state.applyConfig(config);
+
+    await this.checkBackendHealth(true);
+    this.startPeriodicHealthChecks();
+  }
+
+  public startPeriodicHealthChecks(intervalMs = 20_000): void {
+    if (this.healthPollTimer || this.disposed) {
+      return;
+    }
+    this.healthPollTimer = setInterval(() => {
+      if (!this.disposed) {
+        void this.checkBackendHealth(false);
+      }
+    }, intervalMs);
+  }
+
+  public refreshWorkspaces(): void {
+    const workspaces = this.workspaceService.listWorkspaces();
+    this.state.setWorkspaces(workspaces);
+  }
+
+  public async checkBackendHealth(showConnecting = false): Promise<void> {
+    if (this.healthCheckInFlight) {
+      return this.healthCheckInFlight;
+    }
+
+    const run = async (): Promise<void> => {
+      const config = readExtensionConfig();
+      const current = this.state.getSnapshot().health;
+      if (
+        showConnecting ||
+        current.local.state === "disconnected" ||
+        current.cloud.state === "disconnected"
+      ) {
+        this.state.setHealth({
+          local:
+            current.local.state === "connected" && !showConnecting
+              ? current.local
+              : { ...current.local, state: "connecting", url: config.localBackendUrl },
+          cloud:
+            current.cloud.state === "connected" && !showConnecting
+              ? current.cloud
+              : { ...current.cloud, state: "connecting", url: config.cloudBackendUrl },
+        });
+      }
+
+      const health = await this.healthService.checkAll(config);
+      if (this.disposed) {
+        return;
+      }
+      this.state.setHealth(health);
+
+      if (
+        health.cloud.state === "connected" &&
+        this.state.getSnapshot().auth.status === "signed_out"
+      ) {
+        const authState = await this.authService.restoreSession(config);
+        if (!this.disposed) {
+          this.state.setAuth(authState);
+          if (authState.status === "authenticated") {
+            await this.loadRepositories();
+          }
+        }
+      }
+    };
+
+    this.healthCheckInFlight = run().finally(() => {
+      this.healthCheckInFlight = null;
+    });
+    return this.healthCheckInFlight;
+  }
+
+  public async connectGithub(): Promise<void> {
+    const config = readExtensionConfig();
+    const cloudHealth = await this.healthService.checkCloud(config.cloudBackendUrl);
+    if (cloudHealth.state !== "connected") {
+      this.state.setHealth({ ...this.state.getSnapshot().health, cloud: cloudHealth });
+      void this.promptBackendUnavailable("cloud", config.cloudBackendUrl);
+      return;
+    }
+
+    this.state.setAuth({ status: "signing_in" });
+    try {
+      const authState = await this.authService.connectGithub(config);
+      this.state.setAuth(authState);
+      this.state.setMode("github");
+      if (authState.status === "authenticated") {
+        vscode.window.showInformationMessage(
+          `Dependency Doctor: Connected to GitHub as @${authState.user?.login ?? "user"}.`,
+        );
+        await this.loadRepositories();
+      }
+    } catch (err) {
+      this.state.setAuth({ status: "signed_out" });
+      if (err instanceof DependencyDoctorError && err.code === "request_cancelled") {
+        return;
+      }
+      const message = toUserErrorMessage(err, "GitHub authentication failed.");
+      logger.error("GitHub connection failed", err);
+      vscode.window.showErrorMessage(`Dependency Doctor: ${message}`);
+    }
+  }
+
+  public async disconnectGithub(): Promise<void> {
+    const config = readExtensionConfig();
+    const nextAuth = await this.authService.disconnectGithub(config);
+    this.state.setAuth(nextAuth);
+    vscode.window.showInformationMessage("Dependency Doctor: Disconnected from GitHub.");
+  }
+
+  public async openGithubAppSetup(): Promise<void> {
+    const config = readExtensionConfig();
+    try {
+      const setupUrl = await this.githubService.getInstallationSetupUrl(config);
+      await this.workspaceService.openTrustedExternalUrl(setupUrl);
+    } catch (err) {
+      vscode.window.showErrorMessage(
+        `Dependency Doctor: ${toUserErrorMessage(err, "Could not open GitHub App setup.")}`,
+      );
+    }
+  }
+
+  public async loadRepositories(): Promise<void> {
+    if (this.state.getSnapshot().auth.status !== "authenticated") {
+      return;
+    }
+    const config = readExtensionConfig();
+    const signal = this.state.beginRepositoryLoad();
+    try {
+      const { repositories } = await this.githubService.listRepositories(config, signal);
+      this.state.setRepositoriesResult(repositories);
+    } catch (err) {
+      if (err instanceof DependencyDoctorError && err.code === "request_cancelled") {
+        return;
+      }
+      if (err instanceof DependencyDoctorError && err.statusCode === 401) {
+        await this.authService.clearStoredToken();
+        this.state.setAuth({ status: "signed_out" });
+      }
+      const msg = toUserErrorMessage(err, "Failed to load repositories.");
+      logger.error("Failed to load repositories", err);
+      this.state.setRepositoriesResult([], msg);
+    }
+  }
+
+  public async selectRepository(fullName: string): Promise<void> {
+    const repo = this.state.selectRepository(fullName);
+    if (repo) {
+      await this.loadPullRequests();
+    }
+  }
+
+  public async loadPullRequests(stateFilter?: "open" | "closed" | "all"): Promise<void> {
+    const snap = this.state.getSnapshot();
+    const repo = snap.selectedRepository;
+    if (!repo || snap.auth.status !== "authenticated") {
+      return;
+    }
+
+    const config = readExtensionConfig();
+    const filter = stateFilter ?? snap.pullRequestStateFilter;
+    const signal = this.state.beginPullRequestLoad(filter);
+
+    try {
+      const { pullRequests } = await this.githubService.listPullRequests(
+        config,
+        repo.owner,
+        repo.name,
+        filter,
+        signal,
+      );
+      this.state.setPullRequestsResult(pullRequests);
+    } catch (err) {
+      if (err instanceof DependencyDoctorError && err.code === "request_cancelled") {
+        return;
+      }
+      const msg = toUserErrorMessage(err, "Failed to load pull requests.");
+      logger.error("Failed to load pull requests", err);
+      this.state.setPullRequestsResult([], msg);
+    }
+  }
+
+  public async selectPullRequest(prNumber: number): Promise<void> {
+    const snap = this.state.getSnapshot();
+    const repo = snap.selectedRepository;
+    this.state.selectPullRequest(prNumber);
+    if (!repo || snap.auth.status !== "authenticated") {
+      return;
+    }
+
+    // Fetch detailed PR metadata (additions/deletions/merge_base_resolved) when selected.
+    const config = readExtensionConfig();
+    try {
+      const details = await this.githubService.getPullRequest(
+        config,
+        repo.owner,
+        repo.name,
+        prNumber,
+      );
+      const current = this.state.getSnapshot();
+      if (current.selectedPullRequest?.number === prNumber) {
+        const updatedList = current.pullRequests.map((item) =>
+          item.number === prNumber ? { ...item, ...details } : item,
+        );
+        this.state.setPullRequestsResult(updatedList);
+        this.state.selectPullRequest(prNumber);
+      }
+    } catch (err) {
+      logger.warn(`Could not fetch detailed metadata for PR #${prNumber}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  public async analyzeLocal(saveDirty = false): Promise<void> {
+    if (!vscode.workspace.isTrusted) {
+      vscode.window.showWarningMessage(
+        "Dependency Doctor: Local workspace analysis is disabled in untrusted workspaces. Trust this workspace or switch to GitHub PR mode.",
+      );
+      return;
+    }
+
+    this.state.setMode("local");
+    this.refreshWorkspaces();
+    const snap = this.state.getSnapshot();
+    const selectedPath = snap.selectedWorkspacePath;
+    if (!selectedPath) {
+      vscode.window.showWarningMessage(
+        "Dependency Doctor: Open a local Git repository folder before running local analysis.",
+      );
+      return;
+    }
+
+    const ws = snap.workspaces.find((w) => w.path === selectedPath);
+    if (ws && !ws.isGitRepo) {
+      vscode.window.showWarningMessage(
+        `Dependency Doctor: "${ws.name}" does not contain a Git repository (.git).`,
+      );
+      return;
+    }
+
+    if (this.workspaceService.hasDirtyDocuments(selectedPath)) {
+      if (saveDirty) {
+        await this.workspaceService.saveDirtyDocuments(selectedPath);
+      } else {
+        const choice = await vscode.window.showInformationMessage(
+          "You have unsaved edits. Local analysis compares saved files against Git HEAD.",
+          "Save and Analyze",
+          "Analyze Saved Only",
+          "Cancel",
+        );
+        if (choice === "Cancel" || !choice) {
+          return;
+        }
+        if (choice === "Save and Analyze") {
+          await this.workspaceService.saveDirtyDocuments(selectedPath);
+        }
+      }
+    }
+
+    const config = readExtensionConfig();
+    const localHealth = await this.healthService.checkLocal(config.localBackendUrl);
+    this.state.setHealth({ ...this.state.getSnapshot().health, local: localHealth });
+    if (localHealth.state !== "connected") {
+      this.state.failAnalysis(-1, localHealth.detail || "Local analysis backend is unavailable.");
+      void this.promptBackendUnavailable("local", config.localBackendUrl);
+      return;
+    }
+
+    const { requestId, signal } = this.state.beginAnalysis("Analyzing local Git changes...");
+    try {
+      const result = await this.analysisService.analyzeLocal(config, selectedPath, signal);
+      this.state.completeAnalysis(requestId, result);
+      logger.info(
+        `Local analysis complete: repo=${result.repository}, risk=${result.riskLevel}, blast_radius=${result.blastRadius}`,
+      );
+    } catch (err) {
+      if (err instanceof DependencyDoctorError && err.code === "request_cancelled") {
+        this.state.failAnalysis(requestId, "", true);
+        return;
+      }
+      const message = toUserErrorMessage(err, "Local analysis failed.");
+      logger.error("Local analysis failed", err);
+      this.state.failAnalysis(requestId, message);
+      vscode.window.showErrorMessage(`Dependency Doctor: ${message}`);
+    }
+  }
+
+  public async analyzePullRequest(): Promise<void> {
+    this.state.setMode("github");
+    const snap = this.state.getSnapshot();
+    if (snap.auth.status !== "authenticated") {
+      const choice = await vscode.window.showInformationMessage(
+        "Connect your GitHub account before analyzing pull requests.",
+        "Connect GitHub",
+      );
+      if (choice === "Connect GitHub") {
+        await this.connectGithub();
+      }
+      return;
+    }
+
+    const repo = snap.selectedRepository;
+    const pr = snap.selectedPullRequest;
+    if (!repo || !pr) {
+      vscode.window.showWarningMessage(
+        "Dependency Doctor: Select a GitHub repository and pull request first.",
+      );
+      return;
+    }
+
+    const config = readExtensionConfig();
+    const cloudHealth = await this.healthService.checkCloud(config.cloudBackendUrl);
+    this.state.setHealth({ ...this.state.getSnapshot().health, cloud: cloudHealth });
+    if (cloudHealth.state !== "connected") {
+      void this.promptBackendUnavailable("cloud", config.cloudBackendUrl);
+      return;
+    }
+
+    const { requestId, signal } = this.state.beginAnalysis(
+      `Fetching snapshot and analyzing ${repo.full_name}#${pr.number}...`,
+    );
+    try {
+      const result = await this.analysisService.analyzePullRequest(
+        config,
+        {
+          owner: repo.owner,
+          repository: repo.name,
+          pull_request_number: pr.number,
+        },
+        {
+          repositoryHtmlUrl: repo.html_url,
+          pullRequestTitle: pr.title,
+        },
+        signal,
+      );
+      this.state.completeAnalysis(requestId, result);
+      logger.info(
+        `GitHub PR analysis complete: ${repo.full_name}#${pr.number}, risk=${result.riskLevel}, blast_radius=${result.blastRadius}`,
+      );
+    } catch (err) {
+      if (err instanceof DependencyDoctorError && err.code === "request_cancelled") {
+        this.state.failAnalysis(requestId, "", true);
+        return;
+      }
+      if (err instanceof DependencyDoctorError && err.statusCode === 401) {
+        await this.authService.clearStoredToken();
+        this.state.setAuth({ status: "signed_out" });
+      }
+      const message = toUserErrorMessage(err, "Pull request analysis failed.");
+      logger.error("Pull request analysis failed", err);
+      this.state.failAnalysis(requestId, message);
+      vscode.window.showErrorMessage(`Dependency Doctor: ${message}`);
+    }
+  }
+
+  public async refreshAnalysis(): Promise<void> {
+    const snap = this.state.getSnapshot();
+    if (snap.mode === "github" && snap.selectedRepository && snap.selectedPullRequest) {
+      await this.analyzePullRequest();
+    } else if (snap.selectedWorkspacePath) {
+      await this.analyzeLocal();
+    } else {
+      await this.checkBackendHealth();
+    }
+  }
+
+  public async openFile(nodeId: string, line?: number): Promise<void> {
+    const result = this.state.getSnapshot().analysisResult;
+    if (!result) {
+      return;
+    }
+    try {
+      if (result.source === "local" && result.repositoryRoot) {
+        await this.workspaceService.openLocalFile(result.repositoryRoot, nodeId, line);
+      } else if (result.source === "github" && result.repositoryHtmlUrl) {
+        const change = result.changedFiles.find((c) => c.path === nodeId);
+        const ref = change?.status === "removed" ? result.baseRef : result.headRef;
+        await this.workspaceService.openGitHubFile(result.repositoryHtmlUrl, ref, nodeId, line);
+      }
+    } catch (err) {
+      vscode.window.showWarningMessage(
+        `Dependency Doctor: ${toUserErrorMessage(err, "Unable to open file.")}`,
+      );
+    }
+  }
+
+  public async applySuggestedFix(finding: DiagnosisFinding): Promise<void> {
+    const result = this.state.getSnapshot().analysisResult;
+    if (!result || result.source !== "local" || !result.repositoryRoot) {
+      vscode.window.showInformationMessage(
+        "Dependency Doctor: AI fixes can only be reviewed inside a matching local workspace analysis.",
+      );
+      return;
+    }
+
+    const safePath = resolveSafeWorkspacePath(result.repositoryRoot, finding.path);
+    if (!safePath) {
+      vscode.window.showErrorMessage(
+        "Dependency Doctor: Refusing to apply fix for a path outside the analyzed workspace.",
+      );
+      return;
+    }
+
+    await this.workspaceService.openLocalFile(
+      result.repositoryRoot,
+      finding.path,
+      finding.line ?? undefined,
+    );
+
+    const previewLines = [
+      `# Suggested Fix Review: ${finding.path}`,
+      "",
+      `- **Evidence**: ${finding.evidence}`,
+      `- **Root Cause**: ${finding.root_cause}`,
+      `- **Suggested Fix**: ${finding.suggested_fix}`,
+      finding.code_example ? `- **Migration Hint**: \`${finding.code_example}\`` : "",
+      `- **Recommended Regression Test**: ${finding.regression_test}`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const previewDoc = await vscode.workspace.openTextDocument({
+      language: "markdown",
+      content: previewLines,
+    });
+    await vscode.window.showTextDocument(previewDoc, {
+      viewColumn: vscode.ViewColumn.Beside,
+      preview: true,
+    });
+  }
+
+  public async handleWebviewMessage(message: WebviewToExtensionMessage): Promise<void> {
+    switch (message.type) {
+      case "ready":
+        this.refreshWorkspaces();
+        await this.checkBackendHealth();
+        return;
+      case "setMode":
+        this.state.setMode(message.mode);
+        return;
+      case "checkBackend":
+        await this.checkBackendHealth(true);
+        return;
+      case "connectGithub":
+        await this.connectGithub();
+        return;
+      case "disconnectGithub":
+        await this.disconnectGithub();
+        return;
+      case "openGithubAppSetup":
+        await this.openGithubAppSetup();
+        return;
+      case "selectWorkspace":
+        this.state.selectWorkspace(message.path);
+        return;
+      case "refreshWorkspaces":
+        this.refreshWorkspaces();
+        return;
+      case "loadRepositories":
+        await this.loadRepositories();
+        return;
+      case "selectRepository":
+        await this.selectRepository(message.fullName);
+        return;
+      case "loadPullRequests":
+        await this.loadPullRequests(message.state);
+        return;
+      case "selectPullRequest":
+        await this.selectPullRequest(message.number);
+        return;
+      case "analyzeLocal":
+        await this.analyzeLocal(Boolean(message.saveDirty));
+        return;
+      case "analyzePullRequest":
+        await this.analyzePullRequest();
+        return;
+      case "cancelAnalysis":
+        this.state.cancelAnalysis();
+        return;
+      case "refreshAnalysis":
+        await this.refreshAnalysis();
+        return;
+      case "clearAnalysis":
+        this.state.clearAnalysis();
+        return;
+      case "openGraph":
+        this.openGraphPanelCallback?.();
+        return;
+      case "selectNode":
+        this.state.selectNode(message.nodeId);
+        return;
+      case "openFile":
+        await this.openFile(message.nodeId, message.line);
+        return;
+      case "openExternalUrl":
+        try {
+          await this.workspaceService.openTrustedExternalUrl(message.url);
+        } catch (err) {
+          vscode.window.showWarningMessage(toUserErrorMessage(err));
+        }
+        return;
+      case "applyFix":
+        await this.applySuggestedFix(message.finding);
+        return;
+    }
+  }
+
+  private async promptBackendUnavailable(target: "local" | "cloud", url: string): Promise<void> {
+    const startHint = getBackendStartupCommand(target);
+    const action = await vscode.window.showErrorMessage(
+      `Dependency Doctor ${target} backend (${url}) is offline. Start it with: ${startHint}`,
+      "Retry",
+    );
+    if (action === "Retry") {
+      await this.checkBackendHealth();
+    }
+  }
+}

@@ -1,0 +1,65 @@
+@import "@xyflow/react/dist/style.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--vscode-editor-background, #1e1e1e);
+  color: var(--vscode-editor-foreground, #cccccc);
+  font-family: var(--vscode-font-family, system-ui, -apple-system, sans-serif);
+  font-size: var(--vscode-font-size, 13px);
+}
+
+body[data-surface="sidebar"] {
+  background-color: var(--vscode-sideBar-background, var(--vscode-editor-background, #1e1e1e));
+}
+
+.dd-card {
+  background-color: var(--vscode-editorWidget-background, rgba(127, 127, 127, 0.08));
+  border: 1px solid var(--vscode-panel-border, rgba(127, 127, 127, 0.25));
+}
+
+.dd-input {
+  background-color: var(--vscode-input-background, rgba(127, 127, 127, 0.14));
+  color: var(--vscode-input-foreground, inherit);
+  border: 1px solid var(--vscode-input-border, rgba(127, 127, 127, 0.3));
+}
+
+.dd-input:focus {
+  outline: 1px solid var(--vscode-focusBorder, #007fd4);
+  outline-offset: -1px;
+}
+
+.dd-btn-primary {
+  background-color: var(--vscode-button-background, #0e639c);
+  color: var(--vscode-button-foreground, #ffffff);
+}
+
+.dd-btn-primary:hover:not(:disabled) {
+  background-color: var(--vscode-button-hoverBackground, #1177bb);
+}
+
+.dd-btn-secondary {
+  background-color: var(--vscode-button-secondaryBackground, rgba(127, 127, 127, 0.22));
+  color: var(--vscode-button-secondaryForeground, inherit);
+}
+
+.dd-btn-secondary:hover:not(:disabled) {
+  background-color: var(--vscode-button-secondaryHoverBackground, rgba(127, 127, 127, 0.32));
+}
+
+.react-flow__controls-button {
+  background: var(--vscode-editorWidget-background, #252526) !important;
+  color: var(--vscode-editor-foreground, #cccccc) !important;
+  border-color: var(--vscode-panel-border, rgba(127, 127, 127, 0.3)) !important;
+}
