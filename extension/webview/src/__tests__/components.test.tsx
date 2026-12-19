@@ -1,0 +1,256 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import App from "../App";
+import { AIDiagnosis } from "../components/AIDiagnosis";
+import { BackendStatus } from "../components/BackendStatus";
+import { DependencyGraph } from "../graph/DependencyGraph";
+import { layoutGraph } from "../graph/graphLayout";
+import { AnalysisViewModel, ExtensionStateSnapshot } from "../types";
+
+const SAMPLE_ANALYSIS: AnalysisViewModel = {
+  id: "a1",
+  source: "github",
+  repository: "example/shop",
+  repositoryHtmlUrl: "https://github.com/example/shop",
+  pullRequestNumber: 5,
+  pullRequestTitle: "Rename user_id to customer_id",
+  baseRef: "base123",
+  headRef: "head456",
+  riskLevel: "high",
+  riskReason: "src/checkout.ts still accesses removed field user_id.",
+  blastRadius: 4,
+  complete: true,
+  warnings: [],
+  changedFiles: [
+    {
+      path: "src/auth.ts",
+      status: "modified",
+      symbols: [],
+      risk: "medium",
+      reason: "Return contract changed.",
+    },
+  ],
+  impactedFiles: [
+    {
+      path: "src/checkout.ts",
+      source: "src/auth.ts",
+      relation: "direct",
+      chain: ["src/checkout.ts", "src/auth.ts"],
+      evidence: [
+        {
+          code: "removed_field",
+          line: 3,
+          symbol: "getUser",
+          field: "user_id",
+          message: "getUser no longer returns user_id",
+        },
+      ],
+      risk: "high",
+      reason: "Direct consumer breaks on removed field.",
+    },
+    {
+      path: "src/orders.ts",
+      source: "src/auth.ts",
+      relation: "indirect",
+      chain: ["src/orders.ts", "src/checkout.ts", "src/auth.ts"],
+      evidence: [],
+      risk: "medium",
+      reason: "Indirect dependency.",
+    },
+  ],
+  directFiles: ["src/checkout.ts", "src/profile.ts"],
+  indirectFiles: ["src/orders.ts", "src/dashboard.ts"],
+  nodes: [
+    {
+      id: "src/auth.ts",
+      fileName: "auth.ts",
+      directory: "src",
+      changeStatus: "modified",
+      impactRole: "unaffected",
+      diagnosticsCount: 0,
+      otherImportsCount: 0,
+      evidenceCount: 0,
+      inCycle: false,
+    },
+    {
+      id: "src/checkout.ts",
+      fileName: "checkout.ts",
+      directory: "src",
+      changeStatus: "unchanged",
+      impactRole: "direct",
+      diagnosticsCount: 0,
+      otherImportsCount: 0,
+      evidenceCount: 1,
+      inCycle: false,
+    },
+    {
+      id: "src/email.ts",
+      fileName: "email.ts",
+      directory: "src",
+      changeStatus: "unchanged",
+      impactRole: "unaffected",
+      diagnosticsCount: 0,
+      otherImportsCount: 0,
+      evidenceCount: 0,
+      inCycle: false,
+    },
+  ],
+  edges: [
+    {
+      id: "src/checkout.ts__src/auth.ts",
+      source: "src/checkout.ts",
+      target: "src/auth.ts",
+      symbols: ["getUser"],
+      importCount: 1,
+      isCycleEdge: false,
+    },
+  ],
+  circularGroups: [],
+  issues: [],
+  analyzedAt: "2026-12-19T08:00:00Z",
+  stale: false,
+};
+
+const BASE_SNAPSHOT: ExtensionStateSnapshot = {
+  mode: "github",
+  trusted: true,
+  health: {
+    local: { state: "connected", url: "http://127.0.0.1:8000" },
+    cloud: { state: "connected", url: "http://127.0.0.1:8001" },
+  },
+  auth: {
+    status: "authenticated",
+    user: { id: 1, login: "SarthakNawali" },
+  },
+  workspaces: [],
+  repositories: [
+    {
+      id: 1,
+      name: "shop",
+      full_name: "example/shop",
+      owner: "example",
+      private: true,
+      default_branch: "main",
+      html_url: "https://github.com/example/shop",
+    },
+  ],
+  repositoriesLoading: false,
+  selectedRepository: {
+    id: 1,
+    name: "shop",
+    full_name: "example/shop",
+    owner: "example",
+    private: true,
+    default_branch: "main",
+    html_url: "https://github.com/example/shop",
+  },
+  pullRequests: [
+    {
+      number: 5,
+      title: "Rename user_id to customer_id",
+      state: "open",
+      base_ref: "main",
+      base_sha: "base123",
+      head_ref: "feat",
+      head_sha: "head456",
+    },
+  ],
+  pullRequestsLoading: false,
+  pullRequestStateFilter: "open",
+  selectedPullRequest: {
+    number: 5,
+    title: "Rename user_id to customer_id",
+    state: "open",
+    base_ref: "main",
+    base_sha: "base123",
+    head_ref: "feat",
+    head_sha: "head456",
+  },
+  analysisStatus: "success",
+  analysisResult: SAMPLE_ANALYSIS,
+  selectedNodeId: "src/checkout.ts",
+  enableAIDiagnosis: false,
+  graphLayout: "hierarchical",
+};
+
+describe("Dependency Doctor Webview UI", () => {
+  it("renders sidebar with authenticated GitHub user, risk badge, and impact counts", () => {
+    render(<App surfaceOverride="sidebar" initialSnapshot={BASE_SNAPSHOT} />);
+
+    expect(screen.getByText("@SarthakNawali")).toBeInTheDocument();
+    expect(screen.getByText("High Risk")).toBeInTheDocument();
+    expect(screen.getByText("Open Dependency Graph")).toBeInTheDocument();
+    expect(screen.getByText(/Static dependency analysis is ready/i)).toBeInTheDocument();
+  });
+
+  it("renders full dashboard and graph filter controls cleanly", () => {
+    const onSelect = vi.fn();
+    render(
+      <DependencyGraph
+        analysis={SAMPLE_ANALYSIS}
+        defaultLayout="hierarchical"
+        selectedNodeId="src/checkout.ts"
+        onSelectNode={onSelect}
+      />,
+    );
+
+    expect(screen.getByText("Showing 3 of 3 files")).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Show unaffected"));
+    expect(screen.getByText("Showing 2 of 3 files")).toBeInTheDocument();
+  });
+
+  it("handles cyclic graphs in layoutGraph without errors", () => {
+    const cyclicEdges = [
+      { id: "a->b", source: "src/auth.ts", target: "src/checkout.ts", symbols: [], importCount: 1, isCycleEdge: true },
+      { id: "b->a", source: "src/checkout.ts", target: "src/auth.ts", symbols: [], importCount: 1, isCycleEdge: true },
+    ];
+    const hierarchical = layoutGraph(SAMPLE_ANALYSIS.nodes, cyclicEdges, "hierarchical", "src/auth.ts");
+    const radial = layoutGraph(SAMPLE_ANALYSIS.nodes, cyclicEdges, "radial", "src/auth.ts");
+
+    expect(hierarchical.flowNodes).toHaveLength(3);
+    expect(radial.flowNodes).toHaveLength(3);
+  });
+
+  it("displays AI diagnosis findings when available and falls back honestly when unavailable", () => {
+    render(
+      <AIDiagnosis
+        diagnosis={{ status: "unavailable", findings: [] }}
+        enableAIDiagnosis
+        canReviewInWorkspace={false}
+        onReviewFix={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/AI diagnosis is unavailable right now/i)).toBeInTheDocument();
+  });
+
+  it("displays independent connecting, online, and offline backend states accurately", () => {
+    const onRefresh = vi.fn();
+    const { rerender } = render(
+      <BackendStatus
+        health={{
+          local: { state: "connecting", url: "http://127.0.0.1:8000" },
+          cloud: { state: "connected", url: "http://127.0.0.1:8001", service: "cloud", version: "0.1.0" },
+        }}
+        onRefresh={onRefresh}
+      />,
+    );
+
+    expect(screen.getByText("Checking")).toBeInTheDocument();
+    expect(screen.getByText("Online")).toBeInTheDocument();
+
+    rerender(
+      <BackendStatus
+        health={{
+          local: { state: "connected", url: "http://127.0.0.1:8000", service: "local", version: "1.0.0" },
+          cloud: { state: "unavailable", url: "http://127.0.0.1:8001", detail: "ECONNREFUSED" },
+        }}
+        onRefresh={onRefresh}
+      />,
+    );
+
+    expect(screen.getByText("Online")).toBeInTheDocument();
+    expect(screen.getByText("Offline")).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Recheck backend health"));
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+});

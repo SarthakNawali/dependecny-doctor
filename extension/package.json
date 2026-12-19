@@ -1,0 +1,203 @@
+{
+  "name": "dependency-doctor",
+  "displayName": "Dependency Doctor",
+  "description": "Diagnose code changes before they break your codebase using static dependency analysis and GitHub PR snapshots.",
+  "version": "0.1.0",
+  "publisher": "dependency-doctor",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Other",
+    "Programming Languages",
+    "Linters"
+  ],
+  "keywords": [
+    "dependency analysis",
+    "impact analysis",
+    "pull request",
+    "github",
+    "typescript",
+    "dependency graph"
+  ],
+  "icon": "media/icon.png",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Local workspace analysis and auto-analysis on save are disabled in untrusted workspaces. GitHub pull request analysis remains available."
+    }
+  },
+  "activationEvents": [
+    "onView:dependencyDoctor.sidebarView",
+    "onCommand:dependencyDoctor.connectGithub",
+    "onCommand:dependencyDoctor.analyzeLocal",
+    "onCommand:dependencyDoctor.analyzePullRequest",
+    "onCommand:dependencyDoctor.openGraph",
+    "onCommand:dependencyDoctor.checkBackend",
+    "onUri"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "dependencyDoctor",
+          "title": "Dependency Doctor",
+          "icon": "media/activity-bar.svg"
+        }
+      ]
+    },
+    "views": {
+      "dependencyDoctor": [
+        {
+          "type": "webview",
+          "id": "dependencyDoctor.sidebarView",
+          "name": "Dependency Doctor"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "dependencyDoctor.connectGithub",
+        "title": "Dependency Doctor: Connect GitHub",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "dependencyDoctor.disconnectGithub",
+        "title": "Dependency Doctor: Disconnect GitHub",
+        "icon": "$(sign-out)"
+      },
+      {
+        "command": "dependencyDoctor.analyzeLocal",
+        "title": "Dependency Doctor: Analyze Local Changes",
+        "icon": "$(pulse)"
+      },
+      {
+        "command": "dependencyDoctor.analyzePullRequest",
+        "title": "Dependency Doctor: Analyze Pull Request",
+        "icon": "$(git-pull-request)"
+      },
+      {
+        "command": "dependencyDoctor.openGraph",
+        "title": "Dependency Doctor: Open Dependency Graph",
+        "icon": "$(type-hierarchy-sub)"
+      },
+      {
+        "command": "dependencyDoctor.refreshAnalysis",
+        "title": "Dependency Doctor: Refresh Analysis",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "dependencyDoctor.clearAnalysis",
+        "title": "Dependency Doctor: Clear Analysis",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "dependencyDoctor.applyFix",
+        "title": "Dependency Doctor: Apply Suggested Fix",
+        "icon": "$(lightbulb-autofix)"
+      },
+      {
+        "command": "dependencyDoctor.checkBackend",
+        "title": "Dependency Doctor: Check Backend Status",
+        "icon": "$(server-process)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "dependencyDoctor.refreshAnalysis",
+          "when": "view == dependencyDoctor.sidebarView",
+          "group": "navigation"
+        },
+        {
+          "command": "dependencyDoctor.openGraph",
+          "when": "view == dependencyDoctor.sidebarView",
+          "group": "navigation"
+        },
+        {
+          "command": "dependencyDoctor.clearAnalysis",
+          "when": "view == dependencyDoctor.sidebarView",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Dependency Doctor",
+      "properties": {
+        "dependencyDoctor.localBackendUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:8000",
+          "description": "URL of the Dependency Doctor local analysis FastAPI backend."
+        },
+        "dependencyDoctor.cloudBackendUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:8001",
+          "description": "URL of the Dependency Doctor GitHub integration FastAPI backend."
+        },
+        "dependencyDoctor.autoAnalyzeOnSave": {
+          "type": "boolean",
+          "default": false,
+          "description": "Automatically analyze saved local repository changes when TypeScript or JavaScript files are saved."
+        },
+        "dependencyDoctor.analysisDebounceMs": {
+          "type": "integer",
+          "default": 1500,
+          "minimum": 250,
+          "maximum": 10000,
+          "description": "Debounce interval in milliseconds before save-triggered local analysis starts."
+        },
+        "dependencyDoctor.requestTimeoutMs": {
+          "type": "integer",
+          "default": 120000,
+          "minimum": 5000,
+          "maximum": 600000,
+          "description": "Request timeout in milliseconds for backend analysis requests."
+        },
+        "dependencyDoctor.showInlineDiagnostics": {
+          "type": "boolean",
+          "default": true,
+          "description": "Display predicted impact findings as VS Code inline diagnostics for local analysis."
+        },
+        "dependencyDoctor.enableAIDiagnosis": {
+          "type": "boolean",
+          "default": false,
+          "description": "Request optional AI diagnosis via /agent/diagnose when analyzing changes."
+        },
+        "dependencyDoctor.graphLayout": {
+          "type": "string",
+          "enum": [
+            "hierarchical",
+            "radial"
+          ],
+          "default": "hierarchical",
+          "description": "Default layout mode used for the interactive dependency graph."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build:ext": "node esbuild.js --production",
+    "build:webview": "npm --prefix webview run build",
+    "build": "npm run build:ext && npm run build:webview",
+    "watch": "node esbuild.js --watch",
+    "typecheck": "tsc --noEmit && npm --prefix webview run typecheck",
+    "lint": "eslint src tests && npm --prefix webview run lint",
+    "test:unit": "vitest run",
+    "test:webview": "npm --prefix webview run test",
+    "test": "npm run test:unit && npm run test:webview",
+    "package": "npm run build && vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/vscode": "^1.95.0",
+    "@typescript-eslint/eslint-plugin": "^8.18.0",
+    "@typescript-eslint/parser": "^8.18.0",
+    "@vscode/vsce": "^3.2.2",
+    "esbuild": "^0.24.2",
+    "eslint": "^9.17.0",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}
