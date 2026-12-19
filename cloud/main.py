@@ -29,7 +29,13 @@ from cloud.github.exceptions import (
 )
 from cloud.github.repository_fetcher import RepositorySizeLimitError
 from cloud.github.snapshot_validator import SnapshotValidationError
-from cloud.routes import auth_router, health_router, pull_requests_router, repositories_router
+from cloud.routes import (
+    auth_router,
+    health_router,
+    pull_requests_router,
+    repositories_router,
+)
+from cloud.routes.agent import router as agent_router
 from cloud.services.analysis_adapter import CoreEngineError
 from cloud.utils.logger import configure_logging, get_logger
 from cloud.utils.security import redact_secrets
@@ -188,16 +194,7 @@ def create_app(
     application.include_router(auth_router)
     application.include_router(repositories_router)
     application.include_router(pull_requests_router)
-
-    # Preserve Developer 1's agent router if/when implemented in cloud/routes/agent.py.
-    try:
-        from cloud.routes import agent as agent_routes
-
-        agent_router = getattr(agent_routes, "router", None)
-        if agent_router is not None:
-            application.include_router(agent_router)
-    except Exception:
-        logger.debug("Agent router not loaded; skipping optional AI routes.")
+    application.include_router(agent_router)
 
     return application
 

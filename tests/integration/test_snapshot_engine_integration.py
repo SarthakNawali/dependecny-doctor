@@ -15,7 +15,7 @@ from tests.conftest import encode_b64
 
 @pytest.mark.asyncio
 async def test_synthetic_ts_repo_through_github_snapshot_and_core_engine(
-    test_settings: Settings,
+    test_settings: Settings, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     blobs = {
         "b_auth_base": encode_b64("export function getUser() {\n  return { user_id: 1 };\n}\n"),
@@ -195,6 +195,29 @@ async def test_synthetic_ts_repo_through_github_snapshot_and_core_engine(
             # Confirm source code is not returned inside /github/analyze response
             assert "base_files" not in data
             assert "head_files" not in data
+
+            # The diagnosis must use this authorized PR and keep the static result intact.
+            async def advise(settings, report, cases):
+                assert cases[1].evidence.field == "user_id"
+                return {"findings": [{
+                    "case_id": 1, "code": "removed_field",
+                    "root_cause": "A caller still reads `user_id`.",
+                    "suggested_fix": "Check if `customer_id` is equivalent.",
+                    "regression_test": "Assert the checkout receives the expected ID.",
+                }]}
+
+            test_settings.AI_ENABLED = True
+            monkeypatch.setattr("cloud.agents.doctor_agent.invoke", advise)
+            diagnosis = await client.post(
+                "/agent/diagnose",
+                json={"owner": "octo", "repository": "synth-shop", "pull_request_number": 12,
+                      "focus": "src/auth.ts"},
+                headers=headers,
+            )
+            assert diagnosis.status_code == 200
+            enriched = diagnosis.json()
+            assert enriched.pop("ai")["findings"][0]["field"] == "user_id"
+            assert enriched == data
     finally:
         await services.close()
 

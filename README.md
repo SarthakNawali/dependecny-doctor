@@ -349,3 +349,14 @@ The API excludes request bodies and Git command output from errors.
 | 413 | GitHub snapshot exceeds configured limits |
 | 422 | Invalid JSON, request fields, paths or inconsistent metadata |
 | 500 | Unexpected analysis failure |
+
+## Optional AI diagnosis
+
+Run `POST /agent/diagnose` with the same request body as local or GitHub
+analysis. The response contains the static graph and impact report plus
+`ai.status` and `ai.findings`. Each finding identifies a change or consumer
+site and suggests a fix and a regression test. No edits are applied.
+
+AI defaults to disabled. The existing analysis endpoints stay independent
+of Bedrock. See [Bedrock setup and examples](docs/AWS_SETUP.md) for credentials,
+data sent to AWS, the live check and the authenticated GitHub PR endpoint.

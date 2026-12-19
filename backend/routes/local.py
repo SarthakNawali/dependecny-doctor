@@ -19,14 +19,7 @@ from backend.utils.exceptions import AnalysisError
 router = APIRouter(tags=["analysis"])
 
 
-@router.post(
-    "/analyze/local",
-    responses={**ERRORS, **{s: {"model": ErrorResponse} for s in (400, 403, 409)}},
-)
-def analyze_local(
-    payload: LocalAnalysisRequest, request: Request, focus: FilePath | None = None
-) -> AnalysisResponse:
-    """Compare HEAD with the working tree of a trusted local Git repository."""
+def require_loopback(request: Request) -> None:
     if request.client:
         try:
             address = ip_address(request.client.host)
@@ -37,6 +30,17 @@ def analyze_local(
             raise AnalysisError(
                 403, "local_only", "Local analysis requires a loopback connection."
             )
+
+
+@router.post(
+    "/analyze/local",
+    responses={**ERRORS, **{s: {"model": ErrorResponse} for s in (400, 403, 409)}},
+)
+def analyze_local(
+    payload: LocalAnalysisRequest, request: Request, focus: FilePath | None = None
+) -> AnalysisResponse:
+    """Compare HEAD with the working tree of a trusted local Git repository."""
+    require_loopback(request)
     try:
         path = Path(payload.repository_path).expanduser()
     except RuntimeError as exc:

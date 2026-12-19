@@ -9,7 +9,9 @@ from typing import Any
 from urllib.parse import urlparse
 
 from pydantic import Field, SecretStr, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import SettingsConfigDict
+
+from cloud.agents.settings import AgentSettings
 
 CLOUD_DIR: Path = Path(__file__).resolve().parent
 PROJECT_ROOT: Path = CLOUD_DIR.parent
@@ -19,7 +21,7 @@ class ConfigurationError(RuntimeError):
     """Raised when required runtime configuration is missing or invalid."""
 
 
-class Settings(BaseSettings):
+class Settings(AgentSettings):
     """Application settings loaded from environment variables and .env files."""
 
     model_config = SettingsConfigDict(
@@ -71,12 +73,6 @@ class Settings(BaseSettings):
     SNAPSHOT_MAX_RETRIES: int = Field(default=2, ge=0, le=5)
     SNAPSHOT_OPERATION_TIMEOUT: float = Field(default=120.0, gt=0.0, le=600.0)
     LOG_LEVEL: str = "INFO"
-
-    # Optional AWS Configuration (preserved for Developer 1 integration; never required by GitHub routes)
-    AWS_REGION: str = "us-east-1"
-    AWS_ACCESS_KEY_ID: SecretStr | None = None
-    AWS_SECRET_ACCESS_KEY: SecretStr | None = None
-    BEDROCK_MODEL_ID: str | None = None
 
     _ephemeral_session_secret: str | None = None
 

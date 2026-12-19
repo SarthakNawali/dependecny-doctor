@@ -3,7 +3,7 @@
 from fastapi import FastAPI
 
 from backend.config import Settings
-from backend.routes import github, health, local
+from backend.routes import agent, github, health, local
 from backend.utils.exceptions import register_handlers
 
 
@@ -15,6 +15,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(health.router)
     application.include_router(local.router)
     application.include_router(github.router)
+    application.include_router(agent.router)
     return application
 
 
