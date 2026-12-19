@@ -14,6 +14,8 @@ interface GraphControlsProps {
   onLayoutChange: (val: GraphLayoutMode) => void;
   visibleCount: number;
   totalCount: number;
+  visibleEdgeCount: number;
+  totalEdgeCount: number;
   onReset: () => void;
 }
 
@@ -28,6 +30,8 @@ export function GraphControls({
   onLayoutChange,
   visibleCount,
   totalCount,
+  visibleEdgeCount,
+  totalEdgeCount,
   onReset,
 }: GraphControlsProps) {
   return (
@@ -86,7 +90,7 @@ export function GraphControls({
       </button>
 
       <span className="ml-auto text-[11px] opacity-75">
-        Showing {visibleCount} of {totalCount} files
+        Showing {visibleCount} of {totalCount} files • {visibleEdgeCount} of {totalEdgeCount} edges
       </span>
     </div>
   );

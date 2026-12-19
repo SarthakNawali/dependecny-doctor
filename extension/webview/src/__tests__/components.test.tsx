@@ -194,9 +194,78 @@ describe("Dependency Doctor Webview UI", () => {
       />,
     );
 
-    expect(screen.getByText("Showing 3 of 3 files")).toBeInTheDocument();
+    expect(screen.getByText("Showing 3 of 3 files • 1 of 1 edges")).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText("Show unaffected"));
-    expect(screen.getByText("Showing 2 of 3 files")).toBeInTheDocument();
+    expect(screen.getByText("Showing 2 of 3 files • 1 of 1 edges")).toBeInTheDocument();
+  });
+
+  it("arranges disconnected nodes in a multi-column grid instead of a single vertical column", () => {
+    const eightDisconnectedNodes = Array.from({ length: 8 }, (_, idx) => ({
+      id: `src/file${idx}.ts`,
+      fileName: `file${idx}.ts`,
+      directory: "src",
+      changeStatus: idx === 0 ? ("modified" as const) : ("unchanged" as const),
+      impactRole: "unaffected" as const,
+      diagnosticsCount: 0,
+      otherImportsCount: 0,
+      evidenceCount: 0,
+      inCycle: false,
+    }));
+
+    const laidOut = layoutGraph(eightDisconnectedNodes, [], "hierarchical");
+    const uniqueX = new Set(laidOut.flowNodes.map((n) => n.position.x));
+    const uniqueY = new Set(laidOut.flowNodes.map((n) => n.position.y));
+    expect(uniqueX.size).toBeGreaterThan(1);
+    expect(uniqueY.size).toBeGreaterThan(1);
+  });
+
+  it("renders 6-file fixture edges and empty-edge notice accurately", () => {
+    const sixNodes = [
+      "src/auth.ts",
+      "src/checkout.ts",
+      "src/profile.ts",
+      "src/orders.ts",
+      "src/dashboard.ts",
+      "src/email.ts",
+    ].map((id) => ({
+      id,
+      fileName: id.split("/")[1],
+      directory: "src",
+      changeStatus: id === "src/auth.ts" ? ("modified" as const) : ("unchanged" as const),
+      impactRole:
+        id === "src/checkout.ts" || id === "src/profile.ts"
+          ? ("direct" as const)
+          : id === "src/orders.ts" || id === "src/dashboard.ts"
+            ? ("indirect" as const)
+            : ("unaffected" as const),
+      diagnosticsCount: 0,
+      otherImportsCount: 0,
+      evidenceCount: 0,
+      inCycle: false,
+    }));
+    const fourEdges = [
+      { id: "checkout->auth", source: "src/checkout.ts", target: "src/auth.ts", symbols: ["getUser"], importCount: 1, isCycleEdge: false },
+      { id: "profile->auth", source: "src/profile.ts", target: "src/auth.ts", symbols: ["getUser"], importCount: 1, isCycleEdge: false },
+      { id: "orders->checkout", source: "src/orders.ts", target: "src/checkout.ts", symbols: ["checkoutTotal"], importCount: 1, isCycleEdge: false },
+      { id: "dashboard->profile", source: "src/dashboard.ts", target: "src/profile.ts", symbols: ["loadProfile"], importCount: 1, isCycleEdge: false },
+    ];
+
+    const laidOut = layoutGraph(sixNodes, fourEdges, "hierarchical", "src/checkout.ts");
+    expect(laidOut.flowNodes).toHaveLength(6);
+    expect(laidOut.flowEdges).toHaveLength(4);
+    expect(laidOut.flowNodes.find((n) => n.id === "src/auth.ts")?.data.relationToSelected).toBe("dependency");
+    expect(laidOut.flowNodes.find((n) => n.id === "src/orders.ts")?.data.relationToSelected).toBe("dependent");
+
+    render(
+      <DependencyGraph
+        analysis={{ ...SAMPLE_ANALYSIS, nodes: sixNodes, edges: [] }}
+        defaultLayout="hierarchical"
+        onSelectNode={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByText(/No local TypeScript\/JavaScript import edges were resolved/i),
+    ).toBeInTheDocument();
   });
 
   it("handles cyclic graphs in layoutGraph without errors", () => {

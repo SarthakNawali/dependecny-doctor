@@ -11,6 +11,7 @@ interface CustomEdgeData {
   importCount?: number;
   isCycleEdge?: boolean;
   touchesSelected?: boolean;
+  relationToSelected?: "dependency" | "dependent";
   isDimmed?: boolean;
 }
 
@@ -37,9 +38,11 @@ export const CustomEdge = memo(function CustomEdge({
 
   const stroke = edgeData.isCycleEdge
     ? "#f59e0b"
-    : edgeData.touchesSelected
+    : edgeData.relationToSelected === "dependency"
       ? "#38bdf8"
-      : "#64748b";
+      : edgeData.relationToSelected === "dependent"
+        ? "#fb923c"
+        : "#94a3b8";
 
   return (
     <>
@@ -49,8 +52,8 @@ export const CustomEdge = memo(function CustomEdge({
         markerEnd={markerEnd}
         style={{
           stroke,
-          strokeWidth: edgeData.touchesSelected ? 2.2 : 1.4,
-          opacity: edgeData.isDimmed ? 0.2 : 0.85,
+          strokeWidth: edgeData.touchesSelected ? 2.6 : 1.8,
+          opacity: edgeData.isDimmed ? 0.22 : 0.92,
           strokeDasharray: edgeData.isCycleEdge ? "5 4" : undefined,
         }}
       />

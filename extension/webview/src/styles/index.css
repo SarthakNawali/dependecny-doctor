@@ -58,8 +58,23 @@ body[data-surface="sidebar"] {
   background-color: var(--vscode-button-secondaryHoverBackground, rgba(127, 127, 127, 0.32));
 }
 
+.react-flow__controls {
+  border: 1px solid var(--vscode-panel-border, rgba(127, 127, 127, 0.35)) !important;
+  box-shadow: none !important;
+}
+
 .react-flow__controls-button {
   background: var(--vscode-editorWidget-background, #252526) !important;
   color: var(--vscode-editor-foreground, #cccccc) !important;
-  border-color: var(--vscode-panel-border, rgba(127, 127, 127, 0.3)) !important;
+  border-bottom: 1px solid var(--vscode-panel-border, rgba(127, 127, 127, 0.3)) !important;
+  fill: currentColor !important;
+}
+
+.react-flow__controls-button:hover {
+  background: var(--vscode-list-hoverBackground, rgba(127, 127, 127, 0.2)) !important;
+}
+
+.react-flow__minimap {
+  background-color: var(--vscode-editorWidget-background, #18181b) !important;
+  border-radius: 6px;
 }

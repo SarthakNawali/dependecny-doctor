@@ -92,7 +92,7 @@ export function Dashboard({ state, postMessage }: DashboardProps) {
 
           {activeTab === "graph" && (
             <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-3">
-              <div className="min-h-[420px] lg:col-span-2">
+              <div className="h-[520px] min-h-[440px] lg:col-span-2 lg:h-full">
                 <DependencyGraph
                   analysis={analysis.result}
                   defaultLayout={state.graphLayout}
@@ -100,12 +100,28 @@ export function Dashboard({ state, postMessage }: DashboardProps) {
                   onSelectNode={analysis.selectNode}
                 />
               </div>
-              <div className="overflow-y-auto">
+              <div className="flex flex-col gap-2.5 overflow-y-auto">
                 <FileDetails
                   analysis={analysis.result}
                   nodeId={analysis.selectedNodeId}
                   onOpenFile={analysis.openFile}
                 />
+                {analysis.result.issues.length > 0 && (
+                  <div className="rounded border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs">
+                    <div className="font-semibold text-amber-300">
+                      Coverage & Parser Diagnostics ({analysis.result.issues.length})
+                    </div>
+                    <ul className="mt-1.5 flex flex-col gap-1 text-[11px] opacity-90">
+                      {analysis.result.issues.map((issue, idx) => (
+                        <li key={`${issue.code}-${idx}`} className="rounded bg-black/20 px-2 py-1">
+                          <span className="font-mono text-[10px] text-amber-300">[{issue.code}]</span>{" "}
+                          {issue.path ? <span className="font-medium">{issue.path}{issue.line ? `:${issue.line}` : ""} — </span> : null}
+                          <span>{issue.message}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
             </div>
           )}
