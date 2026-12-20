@@ -23,9 +23,13 @@ export const COMMAND_IDS = {
   OPEN_GRAPH: "dependencyDoctor.openGraph",
   REFRESH_ANALYSIS: "dependencyDoctor.refreshAnalysis",
   CLEAR_ANALYSIS: "dependencyDoctor.clearAnalysis",
+  DIAGNOSE_AI: "dependencyDoctor.diagnoseWithAI",
+  PREVIEW_FIX: "dependencyDoctor.previewFix",
   APPLY_FIX: "dependencyDoctor.applyFix",
   CHECK_BACKEND: "dependencyDoctor.checkBackend",
 } as const;
+
+export const FIX_PREVIEW_SCHEME = "dd-fix-preview";
 
 export const SUPPORTED_SOURCE_EXTENSIONS = [
   ".ts",

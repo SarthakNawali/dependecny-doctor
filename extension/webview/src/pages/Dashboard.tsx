@@ -8,6 +8,7 @@ import { Header } from "../components/Header";
 import { ImpactSummary } from "../components/ImpactSummary";
 import { reportWarnings, WarningLabel, Warnings } from "../components/Warnings";
 import { DependencyGraph } from "../graph/DependencyGraph";
+import { useAIDiagnosis } from "../hooks/useAIDiagnosis";
 import { useAnalysis } from "../hooks/useAnalysis";
 import { ExtensionStateSnapshot, WebviewToExtensionMessage } from "../types";
 
@@ -22,6 +23,7 @@ function subscribe(resize: () => void) {
 }
 
 export function Dashboard({ state, postMessage }: DashboardProps) {
+<<<<<<< HEAD
   const actions = useAnalysis(state, postMessage);
   const { result, isAnalyzing, selectedNodeId, openFile, selectNode } = actions;
   const [tab, setTab] = useState<"graph" | "files" | "ai" | "warnings">("graph");
@@ -30,6 +32,11 @@ export function Dashboard({ state, postMessage }: DashboardProps) {
   const hasWarnings = !!result && (!result.complete || warnings.length > 0);
   const active = tab === "warnings" && !hasWarnings ? "graph" : tab;
   const showDetails = selectedNodeId && (active === "graph" || (active === "files" && !compact));
+=======
+  const analysis = useAnalysis(state, postMessage);
+  const ai = useAIDiagnosis(state, postMessage);
+  const [activeTab, setActiveTab] = useState<"graph" | "files" | "ai">("graph");
+>>>>>>> 557f393d8de5f826df2492518c014a4cea215b70
 
   return (
     <main className="dashboard">
@@ -63,7 +70,19 @@ export function Dashboard({ state, postMessage }: DashboardProps) {
               disabled={isAnalyzing}
               onClick={actions.clearAnalysis}
             >
+<<<<<<< HEAD
               <Trash2 size={16} />
+=======
+              Changed & Impacted Files
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("ai")}
+              className={`rounded px-2.5 py-1 font-medium ${activeTab === "ai" ? "dd-btn-primary" : "dd-btn-secondary"}`}
+            >
+              AI Diagnosis
+              {ai.result?.findings.length ? ` (${ai.result.findings.length})` : ""}
+>>>>>>> 557f393d8de5f826df2492518c014a4cea215b70
             </button>
           </div>
         )}
@@ -148,10 +167,28 @@ export function Dashboard({ state, postMessage }: DashboardProps) {
             )}
             {active === "ai" && (
               <AIDiagnosis
+<<<<<<< HEAD
                 diagnosis={result.aiDiagnosis}
                 enableAIDiagnosis={state.enableAIDiagnosis}
                 canReviewInWorkspace={result.source === "local"}
                 onReviewFix={(finding) => postMessage({ type: "applyFix", finding })}
+=======
+                analysis={analysis.result}
+                aiState={ai.aiState}
+                enableAIDiagnosis={ai.enableAIDiagnosis}
+                selectedNodeId={analysis.selectedNodeId}
+                onDiagnose={ai.diagnoseWithAI}
+                onCancel={ai.cancelAI}
+                onOpenSettings={ai.openAISettings}
+                onHighlightNode={(nodeId) => {
+                  analysis.selectNode(nodeId);
+                  setActiveTab("graph");
+                }}
+                onOpenFile={analysis.openFile}
+                onPreviewFix={ai.previewFix}
+                onApplyFix={ai.applyFix}
+                onCopyTest={ai.copyTestSuggestion}
+>>>>>>> 557f393d8de5f826df2492518c014a4cea215b70
               />
             )}
           </div>

@@ -2,6 +2,7 @@ import { ChevronDown, RefreshCw, Square } from "lucide-react";
 import { BackendStatus } from "./components/BackendStatus";
 import { ErrorState, LoadingState } from "./components/ErrorState";
 import { ModeSelector } from "./components/ModeSelector";
+import { useAIDiagnosis } from "./hooks/useAIDiagnosis";
 import { useAnalysis } from "./hooks/useAnalysis";
 import { useVSCodeState } from "./hooks/useVSCode";
 import { AnalysisReport } from "./pages/AnalysisReport";
@@ -18,7 +19,14 @@ interface AppProps {
 export function App({ surfaceOverride, initialSnapshot }: AppProps) {
   const { state, postMessage } = useVSCodeState(initialSnapshot);
   const analysis = useAnalysis(state, postMessage);
+<<<<<<< HEAD
   const surface = surfaceOverride ?? document.body.dataset.surface;
+=======
+  const ai = useAIDiagnosis(state, postMessage);
+  const surface =
+    surfaceOverride ??
+    (document.body.getAttribute("data-surface") === "graph" ? "graph" : "sidebar");
+>>>>>>> 557f393d8de5f826df2492518c014a4cea215b70
 
   if (surface === "graph") {
     return <Dashboard state={state} postMessage={postMessage} />;
@@ -65,14 +73,25 @@ export function App({ surfaceOverride, initialSnapshot }: AppProps) {
 
       {result && (
         <AnalysisReport
+<<<<<<< HEAD
           key={result.id}
           analysis={result}
           enableAIDiagnosis={state.enableAIDiagnosis}
+=======
+          analysis={analysis.result}
+          aiState={ai.aiState}
+          enableAIDiagnosis={ai.enableAIDiagnosis}
+>>>>>>> 557f393d8de5f826df2492518c014a4cea215b70
           selectedNodeId={analysis.selectedNodeId}
           onOpenGraph={analysis.openGraph}
           onSelectNode={analysis.selectNode}
           onOpenFile={analysis.openFile}
-          onReviewFix={(finding) => postMessage({ type: "applyFix", finding })}
+          onDiagnoseWithAI={ai.diagnoseWithAI}
+          onCancelAI={ai.cancelAI}
+          onOpenAISettings={ai.openAISettings}
+          onPreviewFix={ai.previewFix}
+          onApplyFix={ai.applyFix}
+          onCopyTest={ai.copyTestSuggestion}
           onClear={analysis.clearAnalysis}
         />
       )}

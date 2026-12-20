@@ -18,10 +18,9 @@ export class AnalysisService {
     repositoryPath: string,
     signal?: AbortSignal,
   ): Promise<AnalysisViewModel> {
-    const endpoint = config.enableAIDiagnosis ? "/agent/diagnose" : "/analyze/local";
     const raw = await this.api.postJson<BackendAnalysisResponse>({
       baseUrl: config.localBackendUrl,
-      path: endpoint,
+      path: "/analyze/local",
       body: { repository_path: repositoryPath },
       timeoutMs: config.requestTimeoutMs,
       signal,
@@ -46,10 +45,9 @@ export class AnalysisService {
       );
     }
 
-    const endpoint = config.enableAIDiagnosis ? "/agent/diagnose" : "/github/analyze";
     const raw = await this.api.postJson<BackendAnalysisResponse>({
       baseUrl: config.cloudBackendUrl,
-      path: endpoint,
+      path: "/github/analyze",
       bearerToken: token,
       body: request,
       timeoutMs: config.requestTimeoutMs,

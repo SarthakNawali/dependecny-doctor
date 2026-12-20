@@ -94,6 +94,16 @@
         "icon": "$(clear-all)"
       },
       {
+        "command": "dependencyDoctor.diagnoseWithAI",
+        "title": "Dependency Doctor: Diagnose with AI",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "dependencyDoctor.previewFix",
+        "title": "Dependency Doctor: Preview Suggested Fix",
+        "icon": "$(diff)"
+      },
+      {
         "command": "dependencyDoctor.applyFix",
         "title": "Dependency Doctor: Apply Suggested Fix",
         "icon": "$(lightbulb-autofix)"

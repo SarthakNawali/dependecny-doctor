@@ -174,7 +174,7 @@ The smoke test never prints JWTs or installation tokens.
 
 - The cloud snapshot contract is implemented as `cloud.github.models.RepositorySnapshot` and documented in `shared/schemas/repository-snapshot.json`.
 - Your AI router in `cloud/routes/agent.py` (exporting `router`) will be mounted automatically by `cloud/main.py` when implemented.
-- Never pass private repository source code to AWS Bedrock without explicit user/tenant authorization checks.
+- Never pass private repository source code to Google Gemini without explicit user/tenant authorization checks.
 
 ### For VS Code Extension Integration
 

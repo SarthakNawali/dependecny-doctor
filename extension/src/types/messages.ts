@@ -1,3 +1,4 @@
+import { AIStateSnapshot } from "./ai";
 import {
   AnalysisLifecycleState,
   AnalysisMode,
@@ -30,6 +31,7 @@ export interface ExtensionStateSnapshot {
   analysisStage?: string;
   analysisError?: string;
   analysisResult?: AnalysisViewModel;
+  aiState: AIStateSnapshot;
   selectedNodeId?: string;
   enableAIDiagnosis: boolean;
   graphLayout: GraphLayoutMode;
@@ -57,6 +59,11 @@ export type WebviewToExtensionMessage =
   | { type: "selectNode"; nodeId?: string }
   | { type: "openFile"; nodeId: string; line?: number }
   | { type: "openExternalUrl"; url: string }
+  | { type: "diagnoseWithAI" }
+  | { type: "cancelAI" }
+  | { type: "openAISettings" }
+  | { type: "copyTestSuggestion"; text: string }
+  | { type: "previewFix"; finding: DiagnosisFinding }
   | { type: "applyFix"; finding: DiagnosisFinding };
 
 export type ExtensionToWebviewMessage = {
@@ -86,6 +93,9 @@ export function parseWebviewMessage(raw: unknown): WebviewToExtensionMessage | n
     case "refreshAnalysis":
     case "clearAnalysis":
     case "openGraph":
+    case "diagnoseWithAI":
+    case "cancelAI":
+    case "openAISettings":
       return { type: raw.type };
 
     case "setMode":
@@ -148,6 +158,13 @@ export function parseWebviewMessage(raw: unknown): WebviewToExtensionMessage | n
       }
       return null;
 
+    case "copyTestSuggestion":
+      if (typeof raw.text === "string" && raw.text.length > 0 && raw.text.length <= 4000) {
+        return { type: "copyTestSuggestion", text: raw.text };
+      }
+      return null;
+
+    case "previewFix":
     case "applyFix":
       if (
         isRecord(raw.finding) &&
@@ -155,7 +172,7 @@ export function parseWebviewMessage(raw: unknown): WebviewToExtensionMessage | n
         typeof raw.finding.suggested_fix === "string"
       ) {
         return {
-          type: "applyFix",
+          type: raw.type,
           finding: raw.finding as unknown as DiagnosisFinding,
         };
       }
