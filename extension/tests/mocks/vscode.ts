@@ -116,6 +116,7 @@ export const commands = {
     registeredCommands.set(id, cb);
     return { dispose: () => registeredCommands.delete(id) };
   }),
+  executeCommand: vi.fn(async () => undefined),
 };
 
 export const languages = {
@@ -182,7 +183,12 @@ export const workspace = {
   getConfiguration: vi.fn(() => ({
     get: <T>(_key: string, def: T): T => def,
   })),
-  openTextDocument: vi.fn(async (arg: unknown) => ({ uri: arg })),
+  openTextDocument: vi.fn(async (arg: unknown) => ({
+    uri: arg,
+    lineAt: (n: number) => ({ text: `line ${n}` }),
+  })),
+  registerTextDocumentContentProvider: vi.fn(() => ({ dispose: vi.fn() })),
+  applyEdit: vi.fn(async () => true),
   onDidSaveTextDocument: vi.fn(() => ({ dispose: vi.fn() })),
   onDidChangeWorkspaceFolders: vi.fn(() => ({ dispose: vi.fn() })),
   onDidChangeConfiguration: vi.fn(() => ({ dispose: vi.fn() })),
@@ -191,4 +197,11 @@ export const workspace = {
 
 export const env = {
   openExternal: vi.fn(async () => true),
+  clipboard: {
+    writeText: vi.fn(async () => undefined),
+  },
 };
+
+export class WorkspaceEdit {
+  public readonly replace = vi.fn();
+}

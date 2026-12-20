@@ -39,6 +39,7 @@ const DEFAULT_SNAPSHOT: ExtensionStateSnapshot = {
   pullRequestsLoading: false,
   pullRequestStateFilter: "open",
   analysisStatus: "idle",
+  aiState: { status: "disabled" },
   enableAIDiagnosis: false,
   graphLayout: "hierarchical",
 };

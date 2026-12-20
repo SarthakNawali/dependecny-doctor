@@ -40,6 +40,16 @@ export class DependencyDoctorCodeActionProvider implements vscode.CodeActionProv
     };
     reanalyzeAction.diagnostics = doctorDiagnostics;
 
-    return [openGraphAction, reanalyzeAction];
+    const diagnoseAiAction = new vscode.CodeAction(
+      "Dependency Doctor: Diagnose with AI",
+      vscode.CodeActionKind.QuickFix,
+    );
+    diagnoseAiAction.command = {
+      command: COMMAND_IDS.DIAGNOSE_AI,
+      title: "Diagnose with AI",
+    };
+    diagnoseAiAction.diagnostics = doctorDiagnostics;
+
+    return [openGraphAction, diagnoseAiAction, reanalyzeAction];
   }
 }

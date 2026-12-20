@@ -1,35 +1,29 @@
-# Bedrock diagnosis
+# Gemini diagnosis
 
-Dependency Doctor uses the [Strands Bedrock provider](https://strandsagents.com/docs/api/python/strands.models.bedrock/)
-with non-streaming Converse. The default model is
-[Amazon Nova Lite](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-lite.html)
-in us-east-1. AI requests can incur AWS charges.
+Dependency Doctor uses the [Strands Gemini provider](https://strandsagents.com/docs/api/python/strands.models.gemini/)
+with the `google-genai` SDK. The default model is `gemini-3.5-flash-lite`. AI requests
+use your configured Google Gemini API key and can incur API usage charges.
 
 ## Enable the agent
 
 1. Activate the project virtual environment. Run
    `python -m pip install -r requirements-dev.txt`. For an existing runtime
    installation, add only `python -m pip install -r cloud/requirements-ai.txt`.
-2. Select an AWS profile with `export AWS_PROFILE=your-profile` or use an
-   IAM role. See [Boto3 credentials](https://boto3.amazonaws.com/v1/documentation/api/latest/guide/credentials.html).
-   Keep keys out of the repository.
-3. Grant the runtime identity [model invocation access](../infrastructure/iam-policy.json).
-   The sample policy grants [Converse](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_Converse.html)
-   access to the default model through `bedrock:InvokeModel`. For another
-   model or region, adjust both the policy and configuration. The model
-   must support tool use.
-4. Set these values in the root ignored `.env` and restart the service.
+2. Obtain a Google Gemini API key from Google AI Studio and keep it out of
+   version control.
+3. Set these values in the root ignored `.env` and restart the service.
    The GitHub service also reads `cloud/.env`, which overrides the root
-   file. Shell variables take precedence.
+   file. Shell variables take precedence. (Environment loading is
+   case-insensitive, so `gemini_api_key` and `GEMINI_API_KEY` both work.)
 
 ```dotenv
 AI_ENABLED=true
-AWS_REGION=us-east-1
-BEDROCK_MODEL_ID=amazon.nova-lite-v1:0
+GEMINI_API_KEY=your-gemini-api-key
+GEMINI_MODEL_ID=gemini-3.5-flash-lite
 AI_TIMEOUT_SECONDS=30
 ```
 
-To check live connectivity, run `python -m scripts.check_bedrock` from the
+To check live connectivity, run `python -m scripts.check_gemini` from the
 repository root. It uses the cloud settings and sends only evidence from
 the synthetic GitHub example. Success requires a validated diagnosis of
 the removed email field. Run `python -m pytest tests/integration/test_agent.py -q`
@@ -75,12 +69,12 @@ Input errors and authentication failures keep their normal HTTP errors.
 | ok | Review the proposed fixes and tests in ai.findings. |
 | disabled | AI_ENABLED is false. No model was called. |
 | no_changes | No changed source files were reported. No model was called. |
-| unavailable | Check SDK installation, AWS credentials, model access, region and service availability. |
+| unavailable | Check SDK installation, GEMINI_API_KEY, model access, and network availability. |
 | timeout | The agent exceeded its request time budget. |
 | invalid_response | The returned advice failed validation or was absent. |
 
 Only explicit diagnosis requests with AI enabled send analysis facts to
-Bedrock. These include relative paths, identifiers, changed field names,
+Google Gemini. These include relative paths, identifiers, changed field names,
 line numbers, dependency chains and risk information. Those details may
 be sensitive. The agent has no tools for reading files, executing commands
 or applying patches. It receives parsed declarations and contract changes

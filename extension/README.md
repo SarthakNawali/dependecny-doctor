@@ -8,7 +8,9 @@ Diagnose code changes before they break your codebase using static TypeScript/Ja
 - **GitHub Pull Request Analysis**: Connect via PKCE GitHub OAuth handoff (`http://127.0.0.1:8001`), browse authorized public/private repositories and pull requests, and analyze base vs. head PR snapshots before merging.
 - **Interactive Dependency Graph**: React Flow + Dagre hierarchical and radial graph views preserving `importer → dependency` edge direction, cycle highlighting, search, role filtering, and neighborhood highlighting.
 - **Inline Diagnostics & Code Actions**: Line-level predicted impact diagnostics (`Dependency Doctor`) for local workspace analyses with Quick Fix actions to inspect the graph or reanalyze.
-- **AI Diagnosis Readiness**: Displays structured AI root-cause/fix/test findings when `dependencyDoctor.enableAIDiagnosis` is enabled on the backend (`POST /agent/diagnose`); static dependency analysis works completely offline without Bedrock.
+- **AI Diagnosis & Safe Fix Preview**: Explicit user-triggered AI reasoning via `POST /agent/diagnose` (`dependencyDoctor.diagnoseWithAI`), node-to-graph highlighting, read-only `vscode.diff` previews (`dd-fix-preview://`), copyable test suggestions, and confirmation-gated `WorkspaceEdit` application for unambiguous local edits.
+
+For detailed Agentic AI architecture, privacy controls, and Gemini configuration, see `docs/AI_DIAGNOSIS.md` and `docs/GEMINI_SETUP.md` in the repository root.
 
 ## Prerequisites
 

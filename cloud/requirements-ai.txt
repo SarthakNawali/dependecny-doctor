@@ -1,3 +1,3 @@
 # Optional for runtime, required for the offline agent integration tests.
 strands-agents>=1.70,<2
-boto3>=1.40,<2
+google-genai>=1.68.0,<3
