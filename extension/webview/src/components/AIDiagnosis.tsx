@@ -1,6 +1,3 @@
-<<<<<<< HEAD
-import { Diagnosis, DiagnosisFinding } from "../types";
-=======
 import { AlertTriangle, Loader2 } from "lucide-react";
 import {
   AIStateSnapshot,
@@ -10,7 +7,6 @@ import {
 import { AIFinding } from "./AIFinding";
 import { AIStatus } from "./AIStatus";
 import { RecommendedTests } from "./RecommendedTests";
->>>>>>> 557f393d8de5f826df2492518c014a4cea215b70
 import { SuggestedFixes } from "./SuggestedFixes";
 
 interface AIDiagnosisProps {
@@ -42,34 +38,6 @@ export function AIDiagnosis({
   onApplyFix,
   onCopyTest,
 }: AIDiagnosisProps) {
-<<<<<<< HEAD
-  if (diagnosis?.status === "ok" && diagnosis.findings.length) {
-    return (
-      <SuggestedFixes
-        findings={diagnosis.findings}
-        canReviewInWorkspace={canReviewInWorkspace}
-        onReviewFix={onReviewFix}
-      />
-    );
-  }
-  if (diagnosis?.status === "no_changes" || diagnosis?.status === "ok") {
-    return <p className="muted">No findings need an AI diagnosis.</p>;
-  }
-  return (
-    <div className="ai-note">
-      <h2>{enableAIDiagnosis ? "AI diagnosis is unavailable right now." : "AI diagnosis is off"}</h2>
-      <p>
-        Static dependency analysis is ready.{" "}
-        {enableAIDiagnosis ? (
-          "Refresh the analysis to try again."
-        ) : (
-          <>
-            To use Bedrock, configure it and enable <code>dependencyDoctor.enableAIDiagnosis</code> in
-            Settings.
-          </>
-        )}
-      </p>
-=======
   const result = aiState.result;
   const nodeIds = new Set(analysis.nodes.map((n) => n.id));
 
@@ -164,7 +132,6 @@ export function AIDiagnosis({
           />
         </>
       )}
->>>>>>> 557f393d8de5f826df2492518c014a4cea215b70
     </div>
   );
 }

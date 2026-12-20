@@ -2,12 +2,8 @@ import { ChevronDown, Sparkles, Trash2 } from "lucide-react";
 import { AIDiagnosis } from "../components/AIDiagnosis";
 import { ChangedFiles } from "../components/ChangedFiles";
 import { ImpactSummary } from "../components/ImpactSummary";
-<<<<<<< HEAD
 import { reportWarnings, WarningLabel, Warnings } from "../components/Warnings";
-import { AnalysisViewModel, DiagnosisFinding } from "../types";
-=======
 import { AIStateSnapshot, AnalysisViewModel, NormalizedAIFinding } from "../types";
->>>>>>> 557f393d8de5f826df2492518c014a4cea215b70
 
 interface AnalysisReportProps {
   analysis: AnalysisViewModel;
@@ -62,53 +58,36 @@ export function AnalysisReport({
         onSelectNode={onSelectNode}
         onOpenFile={onOpenFile}
       />
-<<<<<<< HEAD
-      <details className="disclosure">
+      <details className="disclosure" open={!!aiState.result?.findings.length}>
         <summary>
           <ChevronDown size={16} />
           <Sparkles size={15} />
           AI diagnosis
-          {!!analysis.aiDiagnosis?.findings.length && (
-            <span className="count">{analysis.aiDiagnosis.findings.length}</span>
+          {!!aiState.result?.findings.length && (
+            <span className="count">{aiState.result.findings.length}</span>
           )}
         </summary>
         <AIDiagnosis
-          diagnosis={analysis.aiDiagnosis}
+          analysis={analysis}
+          aiState={aiState}
           enableAIDiagnosis={enableAIDiagnosis}
-          canReviewInWorkspace={analysis.source === "local"}
-          onReviewFix={onReviewFix}
+          selectedNodeId={selectedNodeId}
+          onDiagnose={onDiagnoseWithAI}
+          onCancel={onCancelAI}
+          onOpenSettings={onOpenAISettings}
+          onHighlightNode={(nodeId) => {
+            onSelectNode(nodeId);
+            onOpenGraph();
+          }}
+          onOpenFile={onOpenFile}
+          onPreviewFix={onPreviewFix}
+          onApplyFix={onApplyFix}
+          onCopyTest={onCopyTest}
         />
       </details>
       <button className="clear-action" onClick={onClear}>
         <Trash2 size={14} />
         Clear results
-=======
-
-      <AIDiagnosis
-        analysis={analysis}
-        aiState={aiState}
-        enableAIDiagnosis={enableAIDiagnosis}
-        selectedNodeId={selectedNodeId}
-        onDiagnose={onDiagnoseWithAI}
-        onCancel={onCancelAI}
-        onOpenSettings={onOpenAISettings}
-        onHighlightNode={(nodeId) => {
-          onSelectNode(nodeId);
-          onOpenGraph();
-        }}
-        onOpenFile={onOpenFile}
-        onPreviewFix={onPreviewFix}
-        onApplyFix={onApplyFix}
-        onCopyTest={onCopyTest}
-      />
-
-      <button
-        type="button"
-        onClick={onClear}
-        className="dd-btn-secondary rounded px-3 py-1.5 text-xs"
-      >
-        Clear Results
->>>>>>> 557f393d8de5f826df2492518c014a4cea215b70
       </button>
     </section>
   );

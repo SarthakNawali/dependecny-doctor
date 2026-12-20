@@ -78,19 +78,15 @@ describe("Path, URL, message, and log security", () => {
       type: "setMode",
       mode: "github",
     });
-<<<<<<< HEAD
-    expect(
-      parseWebviewMessage({ type: "selectRepository", fullName: "SarthakNawali/money" }),
-    ).not.toBeNull();
-=======
     expect(parseWebviewMessage({ type: "diagnoseWithAI" })).toEqual({ type: "diagnoseWithAI" });
     expect(parseWebviewMessage({ type: "cancelAI" })).toEqual({ type: "cancelAI" });
     expect(parseWebviewMessage({ type: "copyTestSuggestion", text: "assert true" })).toEqual({
       type: "copyTestSuggestion",
       text: "assert true",
     });
-    expect(parseWebviewMessage({ type: "selectRepository", fullName: "SarthakNawali/money" })).not.toBeNull();
->>>>>>> 557f393d8de5f826df2492518c014a4cea215b70
+    expect(
+      parseWebviewMessage({ type: "selectRepository", fullName: "SarthakNawali/money" }),
+    ).not.toBeNull();
     expect(parseWebviewMessage({ type: "selectRepository", fullName: "../../evil" })).toBeNull();
     expect(parseWebviewMessage({ type: "selectPullRequest", number: -1 })).toBeNull();
     expect(parseWebviewMessage({ type: "execShell", cmd: "whoami" })).toBeNull();

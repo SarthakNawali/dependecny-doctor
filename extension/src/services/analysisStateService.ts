@@ -332,16 +332,13 @@ export class AnalysisStateService implements vscode.Disposable {
       analysisStage: undefined,
       analysisError: undefined,
       analysisResult: result,
-<<<<<<< HEAD
+      aiState: defaultAIState(this.state.enableAIDiagnosis),
       // Start at an actionable call site, even if the first change was a deletion.
       selectedNodeId:
         result.impactedFiles.find((impact) => impact.evidence.length > 0)?.path ??
         result.directFiles[0] ??
-        result.changedFiles[0]?.path,
-=======
-      aiState: defaultAIState(this.state.enableAIDiagnosis),
-      selectedNodeId: result.changedFiles[0]?.path ?? result.nodes[0]?.id,
->>>>>>> 557f393d8de5f826df2492518c014a4cea215b70
+        result.changedFiles[0]?.path ??
+        result.nodes[0]?.id,
     };
     this.emit();
     return true;

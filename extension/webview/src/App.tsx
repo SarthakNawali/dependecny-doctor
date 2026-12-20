@@ -19,14 +19,8 @@ interface AppProps {
 export function App({ surfaceOverride, initialSnapshot }: AppProps) {
   const { state, postMessage } = useVSCodeState(initialSnapshot);
   const analysis = useAnalysis(state, postMessage);
-<<<<<<< HEAD
-  const surface = surfaceOverride ?? document.body.dataset.surface;
-=======
   const ai = useAIDiagnosis(state, postMessage);
-  const surface =
-    surfaceOverride ??
-    (document.body.getAttribute("data-surface") === "graph" ? "graph" : "sidebar");
->>>>>>> 557f393d8de5f826df2492518c014a4cea215b70
+  const surface = surfaceOverride ?? document.body.dataset.surface;
 
   if (surface === "graph") {
     return <Dashboard state={state} postMessage={postMessage} />;
@@ -73,15 +67,10 @@ export function App({ surfaceOverride, initialSnapshot }: AppProps) {
 
       {result && (
         <AnalysisReport
-<<<<<<< HEAD
           key={result.id}
           analysis={result}
-          enableAIDiagnosis={state.enableAIDiagnosis}
-=======
-          analysis={analysis.result}
           aiState={ai.aiState}
           enableAIDiagnosis={ai.enableAIDiagnosis}
->>>>>>> 557f393d8de5f826df2492518c014a4cea215b70
           selectedNodeId={analysis.selectedNodeId}
           onOpenGraph={analysis.openGraph}
           onSelectNode={analysis.selectNode}
