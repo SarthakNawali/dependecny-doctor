@@ -46,6 +46,12 @@ class Settings(AgentSettings):
     GITHUB_API_VERSION: str = "2022-11-28"
     GITHUB_CALLBACK_URL: str = "http://127.0.0.1:8001/auth/github/callback"
 
+    # Environment & Deployment Mode
+    APP_ENV: str = "development"
+    ENABLE_DOCS: bool = True
+    ANALYSIS_IN_PROCESS: bool = False
+    PUBLIC_API_URL: str | None = None
+
     # Server Settings
     CLOUD_API_HOST: str = "127.0.0.1"
     CLOUD_API_PORT: int = 8001
@@ -82,6 +88,7 @@ class Settings(AgentSettings):
         "GITHUB_APP_SLUG",
         "GITHUB_PRIVATE_KEY_PATH",
         "GEMINI_MODEL_ID",
+        "PUBLIC_API_URL",
         mode="before",
     )
     @classmethod
@@ -118,6 +125,35 @@ class Settings(AgentSettings):
         if parsed.scheme.lower() != "https" or not parsed.netloc:
             raise ValueError(f"URL '{value}' must be a valid HTTPS URL.")
         return cleaned
+
+    @field_validator("PUBLIC_API_URL")
+    @classmethod
+    def _validate_optional_http_or_https_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return cls._validate_http_or_https_url(value)
+
+    @field_validator("CORS_ALLOWED_ORIGINS", mode="before")
+    @classmethod
+    def _parse_cors_origins(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            stripped = value.strip()
+            if not stripped:
+                return []
+            if not stripped.startswith("["):
+                return [item.strip().rstrip("/") for item in stripped.split(",") if item.strip()]
+        return value
+
+    def get_cors_allowed_origins(self) -> list[str]:
+        """Return configured CORS origins, appending PUBLIC_API_URL origin when set."""
+        origins = [origin.rstrip("/") for origin in self.CORS_ALLOWED_ORIGINS if origin]
+        if self.PUBLIC_API_URL:
+            parsed = urlparse(self.PUBLIC_API_URL)
+            if parsed.scheme and parsed.netloc:
+                public_origin = f"{parsed.scheme}://{parsed.netloc}"
+                if public_origin not in origins:
+                    origins.append(public_origin)
+        return origins
 
     @field_validator("GITHUB_CALLBACK_URL", "LOCAL_API_URL")
     @classmethod

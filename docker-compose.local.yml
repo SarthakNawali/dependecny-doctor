@@ -1,0 +1,40 @@
+services:
+  cloud:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: dependency-doctor-cloud-local
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      APP_ENV: development
+      CLOUD_API_HOST: 0.0.0.0
+      CLOUD_API_PORT: 8001
+      ENABLE_DOCS: "true"
+      ANALYSIS_IN_PROCESS: "true"
+      GITHUB_CALLBACK_URL: "http://127.0.0.1:${CLOUD_HOST_PORT:-8001}/auth/github/callback"
+      GITHUB_PRIVATE_KEY_PATH: /run/secrets/github_app.pem
+    volumes:
+      - "${GITHUB_PRIVATE_KEY_HOST_PATH:-./secrets/github_app.pem}:/run/secrets/github_app.pem:ro"
+    ports:
+      - "127.0.0.1:${CLOUD_HOST_PORT:-8001}:8001"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import json, urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3); d = json.loads(r.read().decode()); assert r.status == 200 and d.get('status') == 'ok'",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

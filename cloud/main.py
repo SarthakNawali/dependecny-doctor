@@ -155,8 +155,15 @@ def create_app(
     async def lifespan(application: FastAPI) -> AsyncGenerator[None, None]:
         container = services or ServiceContainer.create(settings=cfg)
         application.state.services = container
+        if cfg.APP_ENV.lower() == "production" and not (
+            cfg.SESSION_SECRET and cfg.SESSION_SECRET.get_secret_value()
+        ):
+            logger.warning(
+                "APP_ENV=production without SESSION_SECRET configured; generating an ephemeral process secret."
+            )
         logger.info(
-            "Dependency Doctor Cloud Backend starting on %s:%s",
+            "Dependency Doctor Cloud Backend starting (env=%s) on %s:%s",
+            cfg.APP_ENV,
             cfg.CLOUD_API_HOST,
             cfg.CLOUD_API_PORT,
         )
@@ -173,17 +180,18 @@ def create_app(
             "source snapshot backend for Dependency Doctor."
         ),
         version="0.1.0",
-        docs_url="/docs",
-        redoc_url="/redoc",
+        docs_url="/docs" if cfg.ENABLE_DOCS else None,
+        redoc_url="/redoc" if cfg.ENABLE_DOCS else None,
         lifespan=lifespan,
     )
     if services is not None:
         application.state.services = services
 
-    if cfg.CORS_ALLOWED_ORIGINS:
+    allowed_origins = cfg.get_cors_allowed_origins()
+    if allowed_origins:
         application.add_middleware(
             CORSMiddleware,
-            allow_origins=cfg.CORS_ALLOWED_ORIGINS,
+            allow_origins=allowed_origins,
             allow_credentials=True,
             allow_methods=["GET", "POST", "OPTIONS"],
             allow_headers=["Authorization", "Content-Type"],
@@ -200,3 +208,15 @@ def create_app(
 
 
 app = create_app()
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    _cfg = get_settings()
+    uvicorn.run(
+        "cloud.main:app",
+        host=_cfg.CLOUD_API_HOST,
+        port=_cfg.CLOUD_API_PORT,
+        reload=_cfg.APP_ENV.lower() != "production",
+    )

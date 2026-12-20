@@ -47,6 +47,10 @@ _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
         re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"),
         "[REDACTED_JWT]",
     ),
+    (
+        re.compile(r"\bAIza[0-9A-Za-z_-]{20,}\b"),
+        "[REDACTED_GEMINI_API_KEY]",
+    ),
 )
 
 
