@@ -81,7 +81,7 @@ class Settings(AgentSettings):
         "GITHUB_CLIENT_ID",
         "GITHUB_APP_SLUG",
         "GITHUB_PRIVATE_KEY_PATH",
-        "BEDROCK_MODEL_ID",
+        "GEMINI_MODEL_ID",
         mode="before",
     )
     @classmethod
@@ -97,7 +97,13 @@ class Settings(AgentSettings):
             return None
         return value
 
-    @field_validator("GITHUB_CLIENT_SECRET", "SESSION_SECRET", "GITHUB_WEBHOOK_SECRET", mode="before")
+    @field_validator(
+        "GITHUB_CLIENT_SECRET",
+        "SESSION_SECRET",
+        "GITHUB_WEBHOOK_SECRET",
+        "GEMINI_API_KEY",
+        mode="before",
+    )
     @classmethod
     def _empty_secret_to_none(cls, value: Any) -> Any:
         if isinstance(value, str) and not value.strip():

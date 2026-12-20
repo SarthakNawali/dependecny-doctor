@@ -4,7 +4,7 @@ import asyncio
 import logging
 
 from backend.models.analysis_report import AnalysisReport
-from cloud.agents.bedrock_client import create_model
+from cloud.agents.gemini_client import close_model, create_model
 from cloud.agents.evidence import Case, index_cases
 from cloud.agents.prompts import SYSTEM_PROMPT, make_prompt
 from cloud.agents.response_validator import AgentOutput, Diagnosis, validate_response
@@ -31,11 +31,16 @@ async def invoke(
             structured_output_model=AgentOutput,
         )
         result = await agent.invoke_async(
-            prompt, limits={"turns": 6, "structured_output_attempts": 2}
+            prompt, limits={"turns": 8, "structured_output_attempts": 3}
         )
-        return result.structured_output
+        if result.structured_output is not None:
+            return result.structured_output
+        return await agent.structured_output_async(
+            AgentOutput,
+            "Return the structured AgentOutput now using plain prose sentences only, with no code blocks and no parentheses.",
+        )
     finally:
-        model.client.close()
+        await close_model(model)
 
 
 async def diagnose(report: AnalysisReport, settings: AgentSettings) -> Diagnosis:
@@ -49,7 +54,8 @@ async def diagnose(report: AnalysisReport, settings: AgentSettings) -> Diagnosis
             result = await invoke(settings, report, cases)
         try:
             return validate_response(AgentOutput.model_validate(result), cases)
-        except ValueError:
+        except ValueError as exc:
+            logger.warning("Diagnosis rejected (%s)", exc)
             return Diagnosis(status="invalid_response")
     except TimeoutError:
         return Diagnosis(status="timeout")

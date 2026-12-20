@@ -4,6 +4,7 @@ import App from "../App";
 import { AIDiagnosis } from "../components/AIDiagnosis";
 import { BackendStatus } from "../components/BackendStatus";
 import { DependencyGraph } from "../graph/DependencyGraph";
+import { Dashboard } from "../pages/Dashboard";
 import { layoutGraph } from "../graph/graphLayout";
 import { AnalysisViewModel, ExtensionStateSnapshot } from "../types";
 
@@ -168,6 +169,7 @@ const BASE_SNAPSHOT: ExtensionStateSnapshot = {
   },
   analysisStatus: "success",
   analysisResult: SAMPLE_ANALYSIS,
+  aiState: { status: "disabled" },
   selectedNodeId: "src/checkout.ts",
   enableAIDiagnosis: false,
   graphLayout: "hierarchical",
@@ -281,15 +283,107 @@ describe("Dependency Doctor Webview UI", () => {
   });
 
   it("displays AI diagnosis findings when available and falls back honestly when unavailable", () => {
-    render(
+    const onHighlightNode = vi.fn();
+    const onPreviewFix = vi.fn();
+    const onCopyTest = vi.fn();
+
+    const { rerender } = render(
       <AIDiagnosis
-        diagnosis={{ status: "unavailable", findings: [] }}
+        analysis={SAMPLE_ANALYSIS}
+        aiState={{ status: "unavailable", error: "AI diagnosis service is currently unavailable." }}
         enableAIDiagnosis
-        canReviewInWorkspace={false}
-        onReviewFix={vi.fn()}
+        onDiagnose={vi.fn()}
+        onCancel={vi.fn()}
+        onOpenSettings={vi.fn()}
+        onHighlightNode={onHighlightNode}
+        onOpenFile={vi.fn()}
+        onPreviewFix={onPreviewFix}
+        onApplyFix={vi.fn()}
+        onCopyTest={onCopyTest}
       />,
     );
-    expect(screen.getByText(/AI diagnosis is unavailable right now/i)).toBeInTheDocument();
+    expect(screen.getByText(/AI diagnosis service is currently unavailable/i)).toBeInTheDocument();
+
+    rerender(
+      <AIDiagnosis
+        analysis={SAMPLE_ANALYSIS}
+        aiState={{
+          status: "success",
+          result: {
+            analysisId: SAMPLE_ANALYSIS.id,
+            source: "github",
+            repository: "example/shop",
+            pullRequestNumber: 5,
+            baseRef: "base123",
+            headRef: "head456",
+            backendStatus: "ok",
+            findings: [
+              {
+                id: "case-1",
+                caseId: 1,
+                code: "removed_field",
+                severity: "high",
+                title: 'Removed field "user_id"',
+                rootCause: "checkout.ts still reads user_id.",
+                suggestedFix: "Switch reads to customer_id.",
+                regressionTest: "Assert checkout handles customer_id.",
+                path: "src/checkout.ts",
+                source: "src/auth.ts",
+                line: 3,
+                evidence: "getUser no longer returns user_id",
+                codeExample: "result.user_id → result.customer_id",
+                chain: ["src/checkout.ts", "src/auth.ts"],
+              },
+            ],
+            suggestedFixes: [
+              {
+                id: "fix-1",
+                findingId: "case-1",
+                caseId: 1,
+                title: 'Fix for Removed field "user_id"',
+                description: "Switch reads to customer_id.",
+                filePath: "src/checkout.ts",
+                line: 3,
+                codeExample: "result.user_id → result.customer_id",
+                canAutoApply: false,
+                readOnlyReason: "Remote GitHub PR suggestions are read-only.",
+              },
+            ],
+            recommendedTests: [
+              {
+                id: "test-1",
+                findingId: "case-1",
+                caseId: 1,
+                targetFile: "src/checkout.ts",
+                sourceFile: "src/auth.ts",
+                description: "Assert checkout handles customer_id.",
+              },
+            ],
+            analysisComplete: true,
+            warnings: [],
+            diagnosedAt: "2026-12-20T00:00:00Z",
+            stale: false,
+          },
+        }}
+        enableAIDiagnosis
+        onDiagnose={vi.fn()}
+        onCancel={vi.fn()}
+        onOpenSettings={vi.fn()}
+        onHighlightNode={onHighlightNode}
+        onOpenFile={vi.fn()}
+        onPreviewFix={onPreviewFix}
+        onApplyFix={vi.fn()}
+        onCopyTest={onCopyTest}
+      />,
+    );
+
+    expect(screen.getByText(/AI Findings \(1\)/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Highlight in Graph"));
+    expect(onHighlightNode).toHaveBeenCalledWith("src/checkout.ts");
+    fireEvent.click(screen.getByText("Preview Fix"));
+    expect(onPreviewFix).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText("Copy"));
+    expect(onCopyTest).toHaveBeenCalledTimes(1);
   });
 
   it("displays independent connecting, online, and offline backend states accurately", () => {
@@ -321,5 +415,15 @@ describe("Dependency Doctor Webview UI", () => {
     expect(screen.getByText("Offline")).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText("Recheck backend health"));
     expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not automatically trigger diagnoseWithAI when opening Dashboard or switching to AI Diagnosis tab", () => {
+    const postSpy = vi.fn();
+    render(<Dashboard state={{ ...BASE_SNAPSHOT, enableAIDiagnosis: true, aiState: { status: "idle" } }} postMessage={postSpy} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /AI Diagnosis/i }));
+    expect(postSpy).not.toHaveBeenCalledWith({ type: "diagnoseWithAI" });
+    fireEvent.click(screen.getByRole("button", { name: /Generate Diagnosis/i }));
+    expect(postSpy).toHaveBeenCalledWith({ type: "diagnoseWithAI" });
   });
 });

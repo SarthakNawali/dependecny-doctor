@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { AIDiagnosisUIStatus, AIDiagnosisViewModel, AIStateSnapshot } from "../types/ai";
 import {
   AnalysisLifecycleState,
   AnalysisMode,
@@ -11,15 +12,21 @@ import { ExtensionConfig, readExtensionConfig } from "../types/configuration";
 import { PullRequestInfo, RepositoryInfo } from "../types/github";
 import { ExtensionStateSnapshot } from "../types/messages";
 
+function defaultAIState(enabled: boolean): AIStateSnapshot {
+  return { status: enabled ? "idle" : "disabled" };
+}
+
 export class AnalysisStateService implements vscode.Disposable {
   private readonly onDidChangeEmitter = new vscode.EventEmitter<ExtensionStateSnapshot>();
   public readonly onDidChange = this.onDidChangeEmitter.event;
 
   private state: ExtensionStateSnapshot;
   private activeAnalysisController: AbortController | null = null;
+  private activeAIController: AbortController | null = null;
   private activeRepoController: AbortController | null = null;
   private activePrController: AbortController | null = null;
   private analysisSeq = 0;
+  private aiSeq = 0;
 
   constructor(initialConfig: ExtensionConfig = readExtensionConfig(), trusted = true) {
     this.state = {
@@ -37,6 +44,7 @@ export class AnalysisStateService implements vscode.Disposable {
       pullRequestsLoading: false,
       pullRequestStateFilter: "open",
       analysisStatus: "idle",
+      aiState: defaultAIState(initialConfig.enableAIDiagnosis),
       enableAIDiagnosis: initialConfig.enableAIDiagnosis,
       graphLayout: initialConfig.graphLayout,
     };
@@ -44,6 +52,7 @@ export class AnalysisStateService implements vscode.Disposable {
 
   public dispose(): void {
     this.cancelAnalysis();
+    this.cancelAI();
     this.activeRepoController?.abort();
     this.activePrController?.abort();
     this.onDidChangeEmitter.dispose();
@@ -59,10 +68,19 @@ export class AnalysisStateService implements vscode.Disposable {
   }
 
   public applyConfig(config: ExtensionConfig): void {
+    let nextAiState = this.state.aiState;
+    if (!config.enableAIDiagnosis) {
+      this.cancelAI();
+      nextAiState = { status: "disabled", result: this.state.aiState.result };
+    } else if (this.state.aiState.status === "disabled") {
+      nextAiState = { status: "idle", result: this.state.aiState.result };
+    }
+
     this.state = {
       ...this.state,
       enableAIDiagnosis: config.enableAIDiagnosis,
       graphLayout: config.graphLayout,
+      aiState: nextAiState,
       health: {
         local: { ...this.state.health.local, url: config.localBackendUrl },
         cloud: { ...this.state.health.cloud, url: config.cloudBackendUrl },
@@ -76,13 +94,20 @@ export class AnalysisStateService implements vscode.Disposable {
       return;
     }
     this.cancelAnalysis();
+    this.cancelAI();
     const keepResult = this.state.analysisResult?.source === mode ? this.state.analysisResult : undefined;
+    const keepAi =
+      keepResult && this.state.aiState.result?.analysisId === keepResult.id
+        ? this.state.aiState
+        : defaultAIState(this.state.enableAIDiagnosis);
+
     this.state = {
       ...this.state,
       mode,
       analysisResult: keepResult,
       analysisStatus: keepResult ? (keepResult.complete ? "success" : "incomplete") : "idle",
       analysisError: undefined,
+      aiState: keepAi,
       selectedNodeId: undefined,
     };
     this.emit();
@@ -98,6 +123,9 @@ export class AnalysisStateService implements vscode.Disposable {
       this.activeRepoController?.abort();
       this.activePrController?.abort();
       const clearResult = this.state.analysisResult?.source === "github";
+      if (clearResult) {
+        this.cancelAI();
+      }
       this.state = {
         ...this.state,
         auth,
@@ -111,6 +139,7 @@ export class AnalysisStateService implements vscode.Disposable {
         selectedPullRequest: undefined,
         analysisResult: clearResult ? undefined : this.state.analysisResult,
         analysisStatus: clearResult ? "idle" : this.state.analysisStatus,
+        aiState: clearResult ? defaultAIState(this.state.enableAIDiagnosis) : this.state.aiState,
       };
     } else {
       this.state = { ...this.state, auth };
@@ -140,12 +169,16 @@ export class AnalysisStateService implements vscode.Disposable {
     const resultMatches =
       this.state.analysisResult?.source === "local" &&
       this.state.analysisResult.repositoryRoot === workspacePath;
+    if (!resultMatches) {
+      this.cancelAI();
+    }
     this.state = {
       ...this.state,
       selectedWorkspacePath: workspacePath,
       analysisResult: resultMatches ? this.state.analysisResult : undefined,
       analysisStatus: resultMatches ? this.state.analysisStatus : "idle",
       analysisError: undefined,
+      aiState: resultMatches ? this.state.aiState : defaultAIState(this.state.enableAIDiagnosis),
       selectedNodeId: undefined,
     };
     this.emit();
@@ -183,6 +216,7 @@ export class AnalysisStateService implements vscode.Disposable {
     this.activePrController?.abort();
     if (this.state.mode === "github") {
       this.cancelAnalysis();
+      this.cancelAI();
     }
     const clearResult = this.state.analysisResult?.source === "github";
     this.state = {
@@ -194,6 +228,7 @@ export class AnalysisStateService implements vscode.Disposable {
       analysisResult: clearResult ? undefined : this.state.analysisResult,
       analysisStatus: clearResult ? "idle" : this.state.analysisStatus,
       analysisError: undefined,
+      aiState: clearResult ? defaultAIState(this.state.enableAIDiagnosis) : this.state.aiState,
       selectedNodeId: undefined,
     };
     this.emit();
@@ -238,6 +273,18 @@ export class AnalysisStateService implements vscode.Disposable {
     const headChanged =
       matchesResult && this.state.analysisResult && this.state.analysisResult.headRef !== pr.head_sha;
 
+    const nextAiState: AIStateSnapshot = matchesResult
+      ? headChanged && this.state.aiState.result
+        ? {
+            ...this.state.aiState,
+            status: "stale",
+            result: { ...this.state.aiState.result, stale: true },
+          }
+        : this.state.aiState
+      : this.state.analysisResult?.source === "github"
+        ? defaultAIState(this.state.enableAIDiagnosis)
+        : this.state.aiState;
+
     this.state = {
       ...this.state,
       selectedPullRequest: pr,
@@ -250,6 +297,7 @@ export class AnalysisStateService implements vscode.Disposable {
           : this.state.analysisResult,
       analysisStatus: matchesResult ? this.state.analysisStatus : "idle",
       analysisError: undefined,
+      aiState: nextAiState,
       selectedNodeId: undefined,
     };
     this.emit();
@@ -260,6 +308,7 @@ export class AnalysisStateService implements vscode.Disposable {
     this.activeAnalysisController?.abort();
     this.activeAnalysisController = new AbortController();
     this.analysisSeq += 1;
+    this.cancelAI();
     this.state = {
       ...this.state,
       analysisStatus: "analyzing",
@@ -283,6 +332,7 @@ export class AnalysisStateService implements vscode.Disposable {
       analysisStage: undefined,
       analysisError: undefined,
       analysisResult: result,
+      aiState: defaultAIState(this.state.enableAIDiagnosis),
       selectedNodeId: result.changedFiles[0]?.path ?? result.nodes[0]?.id,
     };
     this.emit();
@@ -320,15 +370,112 @@ export class AnalysisStateService implements vscode.Disposable {
 
   public clearAnalysis(): void {
     this.cancelAnalysis();
+    this.cancelAI();
     this.state = {
       ...this.state,
       analysisStatus: "idle",
       analysisStage: undefined,
       analysisError: undefined,
       analysisResult: undefined,
+      aiState: defaultAIState(this.state.enableAIDiagnosis),
       selectedNodeId: undefined,
     };
     this.emit();
+  }
+
+  public beginAI(
+    stage = "Generating evidence-based AI diagnosis...",
+  ): { requestId: number; signal: AbortSignal } {
+    this.activeAIController?.abort();
+    this.activeAIController = new AbortController();
+    this.aiSeq += 1;
+    this.state = {
+      ...this.state,
+      aiState: {
+        status: "loading",
+        stage,
+        result: this.state.aiState.result,
+      },
+    };
+    this.emit();
+    return { requestId: this.aiSeq, signal: this.activeAIController.signal };
+  }
+
+  public completeAI(
+    requestId: number,
+    analysisId: string,
+    result: AIDiagnosisViewModel,
+  ): boolean {
+    if (requestId !== this.aiSeq || this.state.analysisResult?.id !== analysisId) {
+      return false;
+    }
+    this.activeAIController = null;
+
+    let status: AIDiagnosisUIStatus;
+    let error: string | undefined;
+
+    if (result.backendStatus === "disabled") {
+      status = "disabled";
+      error = "Backend AI_ENABLED is false. Enable AI_ENABLED=true in the backend .env to invoke Gemini.";
+    } else if (result.backendStatus === "unavailable" || result.backendStatus === "timeout" || result.backendStatus === "invalid_response") {
+      status = result.backendStatus === "unavailable" ? "unavailable" : "error";
+      error =
+        result.backendStatus === "timeout"
+          ? "AI diagnosis timed out on the backend. Static analysis remains valid."
+          : result.backendStatus === "invalid_response"
+            ? "Gemini returned an unvalidated response and was safely rejected."
+            : "AI diagnosis service is currently unavailable (check GEMINI_API_KEY, model access, and Gemini configuration).";
+    } else {
+      status = result.stale ? "stale" : "success";
+    }
+
+    this.state = {
+      ...this.state,
+      aiState: {
+        status,
+        error,
+        result,
+      },
+    };
+    this.emit();
+    return true;
+  }
+
+  public failAI(
+    requestId: number,
+    message: string,
+    status: AIDiagnosisUIStatus = "error",
+  ): boolean {
+    if (requestId !== this.aiSeq) {
+      return false;
+    }
+    this.activeAIController = null;
+    this.state = {
+      ...this.state,
+      aiState: {
+        status,
+        error: status === "cancelled" ? undefined : message,
+        result: this.state.aiState.result,
+      },
+    };
+    this.emit();
+    return true;
+  }
+
+  public cancelAI(): void {
+    if (this.activeAIController) {
+      this.aiSeq += 1;
+      this.activeAIController.abort();
+      this.activeAIController = null;
+      this.state = {
+        ...this.state,
+        aiState: {
+          status: this.state.enableAIDiagnosis ? "cancelled" : "disabled",
+          result: this.state.aiState.result,
+        },
+      };
+      this.emit();
+    }
   }
 
   public markLocalResultStale(): void {
@@ -336,12 +483,20 @@ export class AnalysisStateService implements vscode.Disposable {
       this.state.analysisResult?.source === "local" &&
       !this.state.analysisResult.stale
     ) {
+      const nextAi: AIStateSnapshot = this.state.aiState.result
+        ? {
+            ...this.state.aiState,
+            status: "stale",
+            result: { ...this.state.aiState.result, stale: true },
+          }
+        : this.state.aiState;
       this.state = {
         ...this.state,
         analysisResult: {
           ...this.state.analysisResult,
           stale: true,
         },
+        aiState: nextAi,
       };
       this.emit();
     }

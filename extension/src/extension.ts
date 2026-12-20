@@ -3,13 +3,16 @@ import { runAnalyzeLocalCommand } from "./commands/analyzeLocal";
 import { runAnalyzePullRequestCommand } from "./commands/analyzePullRequest";
 import { runApplyFixCommand } from "./commands/applyFix";
 import { runConnectGithubCommand } from "./commands/connectGithub";
+import { runDiagnoseAnalysisCommand } from "./commands/diagnoseAnalysis";
 import { runDisconnectGithubCommand } from "./commands/disconnectGithub";
 import { runOpenGraphCommand } from "./commands/openGraph";
+import { runPreviewFixCommand } from "./commands/previewFix";
 import { DependencyDoctorCodeActionProvider } from "./providers/codeActionProvider";
 import { DiagnosticsProvider } from "./providers/diagnosticsProvider";
 import { SidebarProvider } from "./providers/sidebarProvider";
 import { StatusBarProvider } from "./providers/statusBarProvider";
 import { GraphPanelProvider } from "./providers/webviewProvider";
+import { AiService } from "./services/aiService";
 import { AnalysisService } from "./services/analysisService";
 import { AnalysisStateService } from "./services/analysisStateService";
 import { ApiService } from "./services/apiService";
@@ -17,11 +20,12 @@ import { AuthenticationService } from "./services/authenticationService";
 import { BackendHealthService } from "./services/backendHealthService";
 import { DependencyDoctorController } from "./services/controller";
 import { FileWatcherService } from "./services/fileWatcher";
+import { FixPreviewContentProvider, FixService } from "./services/fixService";
 import { GithubService } from "./services/githubService";
 import { WorkspaceService } from "./services/workspaceService";
 import { DiagnosisFinding } from "./types/analysis";
 import { readExtensionConfig } from "./types/configuration";
-import { COMMAND_IDS, CONFIG_NAMESPACE, VIEW_IDS } from "./utils/constants";
+import { COMMAND_IDS, CONFIG_NAMESPACE, FIX_PREVIEW_SCHEME, VIEW_IDS } from "./utils/constants";
 import { logger } from "./utils/logger";
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
@@ -42,6 +46,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const authService = new AuthenticationService(context.secrets, apiService, confirmRemoteBackend);
   const githubService = new GithubService(apiService, authService, confirmRemoteBackend);
   const analysisService = new AnalysisService(apiService, authService, confirmRemoteBackend);
+  const aiService = new AiService(apiService, authService, confirmRemoteBackend);
+  const fixPreviewProvider = new FixPreviewContentProvider();
+  const fixService = new FixService(fixPreviewProvider);
   const workspaceService = new WorkspaceService();
 
   const initialConfig = readExtensionConfig();
@@ -53,6 +60,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     githubService,
     analysisService,
     workspaceService,
+    aiService,
+    fixService,
   );
 
   const diagnosticsProvider = new DiagnosticsProvider();
@@ -81,6 +90,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   context.subscriptions.push(
     controller,
+    fixPreviewProvider,
     authService,
     stateService,
     diagnosticsProvider,
@@ -90,6 +100,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     fileWatcher,
     stateSyncSubscription,
     codeActionRegistration,
+    vscode.workspace.registerTextDocumentContentProvider(FIX_PREVIEW_SCHEME, fixPreviewProvider),
     vscode.window.registerUriHandler(authService),
     vscode.window.registerWebviewViewProvider(VIEW_IDS.SIDEBAR, sidebarProvider, {
       webviewOptions: { retainContextWhenHidden: true },
@@ -116,6 +127,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       stateService.clearAnalysis();
       diagnosticsProvider.clear();
     }),
+    vscode.commands.registerCommand(COMMAND_IDS.DIAGNOSE_AI, () =>
+      runDiagnoseAnalysisCommand(controller),
+    ),
+    vscode.commands.registerCommand(COMMAND_IDS.PREVIEW_FIX, (finding?: DiagnosisFinding) =>
+      runPreviewFixCommand(controller, finding),
+    ),
     vscode.commands.registerCommand(COMMAND_IDS.APPLY_FIX, (finding?: DiagnosisFinding) =>
       runApplyFixCommand(controller, finding),
     ),

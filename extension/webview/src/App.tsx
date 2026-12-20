@@ -1,6 +1,7 @@
 import { ErrorState, LoadingState } from "./components/ErrorState";
 import { Header } from "./components/Header";
 import { ModeSelector } from "./components/ModeSelector";
+import { useAIDiagnosis } from "./hooks/useAIDiagnosis";
 import { useAnalysis } from "./hooks/useAnalysis";
 import { useVSCodeState } from "./hooks/useVSCode";
 import { AnalysisReport } from "./pages/AnalysisReport";
@@ -17,6 +18,7 @@ interface AppProps {
 export function App({ surfaceOverride, initialSnapshot }: AppProps) {
   const { state, postMessage } = useVSCodeState(initialSnapshot);
   const analysis = useAnalysis(state, postMessage);
+  const ai = useAIDiagnosis(state, postMessage);
   const surface =
     surfaceOverride ??
     (document.body.getAttribute("data-surface") === "graph" ? "graph" : "sidebar");
@@ -51,12 +53,18 @@ export function App({ surfaceOverride, initialSnapshot }: AppProps) {
       {analysis.result && (
         <AnalysisReport
           analysis={analysis.result}
-          enableAIDiagnosis={state.enableAIDiagnosis}
+          aiState={ai.aiState}
+          enableAIDiagnosis={ai.enableAIDiagnosis}
           selectedNodeId={analysis.selectedNodeId}
           onOpenGraph={analysis.openGraph}
           onSelectNode={analysis.selectNode}
           onOpenFile={analysis.openFile}
-          onReviewFix={(finding) => postMessage({ type: "applyFix", finding })}
+          onDiagnoseWithAI={ai.diagnoseWithAI}
+          onCancelAI={ai.cancelAI}
+          onOpenAISettings={ai.openAISettings}
+          onPreviewFix={ai.previewFix}
+          onApplyFix={ai.applyFix}
+          onCopyTest={ai.copyTestSuggestion}
           onClear={analysis.clearAnalysis}
         />
       )}

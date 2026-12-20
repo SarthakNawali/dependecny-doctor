@@ -358,5 +358,5 @@ analysis. The response contains the static graph and impact report plus
 site and suggests a fix and a regression test. No edits are applied.
 
 AI defaults to disabled. The existing analysis endpoints stay independent
-of Bedrock. See [Bedrock setup and examples](docs/AWS_SETUP.md) for credentials,
-data sent to AWS, the live check and the authenticated GitHub PR endpoint.
+of Gemini. See [Gemini setup and examples](docs/GEMINI_SETUP.md) for API key setup,
+data sent to Google Gemini, the live check and the authenticated GitHub PR endpoint.

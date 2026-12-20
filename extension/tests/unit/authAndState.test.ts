@@ -121,4 +121,41 @@ describe("AnalysisStateService", () => {
     state.selectPullRequest(5);
     expect(state.getSnapshot().analysisResult?.stale).toBe(true);
   });
+
+  it("manages independent AI lifecycle without clearing static analysis on AI error", () => {
+    const state = new AnalysisStateService({ ...config, enableAIDiagnosis: true }, true);
+    const analysisReq = state.beginAnalysis("Analyzing");
+    const vm = adaptAnalysisResponse(SYNTHETIC_SIX_FILE_RESPONSE);
+    state.completeAnalysis(analysisReq.requestId, vm);
+    expect(state.getSnapshot().aiState.status).toBe("idle");
+
+    const aiReq1 = state.beginAI("AI 1");
+    const aiReq2 = state.beginAI("AI 2");
+    expect(state.getSnapshot().aiState.status).toBe("loading");
+
+    // Stale AI completion is ignored cleanly.
+    expect(
+      state.completeAI(aiReq1.requestId, vm.id, {
+        analysisId: vm.id,
+        source: "github",
+        repository: vm.repository,
+        baseRef: vm.baseRef,
+        headRef: vm.headRef,
+        backendStatus: "ok",
+        findings: [],
+        suggestedFixes: [],
+        recommendedTests: [],
+        analysisComplete: true,
+        warnings: [],
+        diagnosedAt: "2026-12-20T00:00:00Z",
+        stale: false,
+      }),
+    ).toBe(false);
+
+    // AI failure keeps static analysis intact.
+    expect(state.failAI(aiReq2.requestId, "Gemini timeout")).toBe(true);
+    expect(state.getSnapshot().aiState.status).toBe("error");
+    expect(state.getSnapshot().analysisResult?.id).toBe(vm.id);
+    expect(state.getSnapshot().analysisStatus).toBe("success");
+  });
 });

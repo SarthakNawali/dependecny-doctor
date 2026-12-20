@@ -3,12 +3,13 @@
 import asyncio
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
-from botocore.client import BaseClient
-from botocore.exceptions import NoCredentialsError
+from google import genai
+from google.genai import types
 
 from backend.config import Settings
 from backend.main import create_app
@@ -35,11 +36,8 @@ def settings():
     return Settings(
         _env_file=None,
         AI_ENABLED=True,
-        AWS_ACCESS_KEY_ID="test",
-        AWS_SECRET_ACCESS_KEY="test",
-        AWS_SESSION_TOKEN="test",
-        AWS_REGION="us-east-1",
-        BEDROCK_MODEL_ID="amazon.nova-lite-v1:0",
+        GEMINI_API_KEY="test-gemini-key",
+        GEMINI_MODEL_ID="gemini-3.5-flash-lite",
     )
 
 
@@ -64,27 +62,56 @@ async def client(settings):
         yield session
 
 
-async def test_strands_bedrock_converse(monkeypatch, client, snapshot):
+async def test_strands_gemini_stream(monkeypatch, client, snapshot):
     calls = []
+    closed = {"aclose": False, "close": False}
 
-    def converse(self, operation_name, params):
-        assert operation_name == "Converse"
-        calls.append(params)
-        if len(calls) == 1:
-            name, inputs = "inspect_diff", {"case_id": 1}
-        else:
-            name, inputs = "AgentOutput", {"findings": [ADVICE]}
-        block = {"toolUseId": f"call{len(calls)}", "name": name, "input": inputs}
-        return {
-            "output": {
-                "message": {"role": "assistant", "content": [{"toolUse": block}]}
-            },
-            "stopReason": "tool_use",
-            "usage": {"inputTokens": 10, "outputTokens": 25, "totalTokens": 35},
-            "metrics": {"latencyMs": 1},
-        }
+    class FakeModels:
+        async def generate_content_stream(self, **kwargs):
+            calls.append(kwargs)
+            turn = len(calls)
+            if turn == 1:
+                name, args = "inspect_diff", {"case_id": 1}
+            else:
+                name, args = "AgentOutput", {"findings": [ADVICE]}
 
-    monkeypatch.setattr(BaseClient, "_make_api_call", converse)
+            async def _stream():
+                yield SimpleNamespace(
+                    candidates=[
+                        SimpleNamespace(
+                            content=SimpleNamespace(
+                                parts=[
+                                    types.Part(
+                                        function_call=types.FunctionCall(
+                                            name=name, args=args
+                                        )
+                                    )
+                                ]
+                            ),
+                            finish_reason="STOP",
+                        )
+                    ],
+                    usage_metadata=None,
+                )
+
+            return _stream()
+
+    class FakeAio:
+        def __init__(self):
+            self.models = FakeModels()
+
+        async def aclose(self):
+            closed["aclose"] = True
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            self.init_kwargs = kwargs
+            self.aio = FakeAio()
+
+        def close(self):
+            closed["close"] = True
+
+    monkeypatch.setattr(genai, "Client", FakeClient)
     snapshot["head_files"]["src/user.ts"] += " // private-comment"
     static = await client.post("/analyze/github", json=snapshot)
     assert not calls
@@ -108,10 +135,13 @@ async def test_strands_bedrock_converse(monkeypatch, client, snapshot):
         }
     ]
     assert len(calls) == 2
-    assert calls[0]["modelId"] == "amazon.nova-lite-v1:0"
-    assert "toolResult" in str(calls[1]["messages"])
+    assert calls[0]["model"] == "gemini-3.5-flash-lite"
+    assert "function_response" in str(calls[1]["contents"]) or "inspect_diff" in str(
+        calls[1]["contents"]
+    )
     assert "private-comment" not in str(calls)
     assert "export function" not in str(calls)
+    assert closed == {"aclose": True, "close": True}
 
 
 def test_six_scoped_tools(report):
@@ -157,7 +187,7 @@ async def test_reject_fabricated_or_malformed_advice(
     "error",
     [
         ImportError("no SDK"),
-        NoCredentialsError(),
+        ValueError("Missing Gemini configuration"),
         RuntimeError("private-token"),
     ],
 )
@@ -296,3 +326,11 @@ def test_case_budget_prioritizes_consumer_evidence(report):
     assert all(
         case.evidence and case.evidence.line == key for key, case in cases.items()
     )
+
+
+async def test_missing_gemini_key_returns_unavailable(report):
+    bad_settings = Settings(_env_file=None, AI_ENABLED=True, GEMINI_API_KEY="")
+    result = await doctor_agent.diagnose(report, bad_settings)
+    assert result.status == "unavailable"
+    assert not result.findings
+

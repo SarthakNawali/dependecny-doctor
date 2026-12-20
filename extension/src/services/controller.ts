@@ -4,11 +4,12 @@ import { readExtensionConfig } from "../types/configuration";
 import { WebviewToExtensionMessage } from "../types/messages";
 import { DependencyDoctorError, toUserErrorMessage } from "../utils/errors";
 import { logger } from "../utils/logger";
-import { resolveSafeWorkspacePath } from "../utils/pathUtils";
+import { AiService } from "./aiService";
 import { AnalysisService } from "./analysisService";
 import { AnalysisStateService } from "./analysisStateService";
 import { AuthenticationService } from "./authenticationService";
 import { BackendHealthService } from "./backendHealthService";
+import { FixService } from "./fixService";
 import { GithubService } from "./githubService";
 import { getBackendStartupCommand } from "./pythonService";
 import { WorkspaceService } from "./workspaceService";
@@ -26,6 +27,8 @@ export class DependencyDoctorController implements vscode.Disposable {
     private readonly githubService: GithubService,
     private readonly analysisService: AnalysisService,
     private readonly workspaceService: WorkspaceService,
+    private readonly aiService?: AiService,
+    private readonly fixService?: FixService,
   ) {}
 
   public dispose(): void {
@@ -429,49 +432,142 @@ export class DependencyDoctorController implements vscode.Disposable {
     }
   }
 
-  public async applySuggestedFix(finding: DiagnosisFinding): Promise<void> {
-    const result = this.state.getSnapshot().analysisResult;
-    if (!result || result.source !== "local" || !result.repositoryRoot) {
+  public async diagnoseWithAI(): Promise<void> {
+    const snap = this.state.getSnapshot();
+    const config = readExtensionConfig();
+    if (!config.enableAIDiagnosis) {
+      const choice = await vscode.window.showInformationMessage(
+        "AI diagnosis is disabled. Enable dependencyDoctor.enableAIDiagnosis in Settings to invoke Gemini diagnosis.",
+        "Open Settings",
+      );
+      if (choice === "Open Settings") {
+        await this.openAISettings();
+      }
+      return;
+    }
+
+    const analysis = snap.analysisResult;
+    if (!analysis) {
       vscode.window.showInformationMessage(
-        "Dependency Doctor: AI fixes can only be reviewed inside a matching local workspace analysis.",
+        "Dependency Doctor: Run Local Repository or GitHub PR analysis before generating an AI diagnosis.",
       );
       return;
     }
 
-    const safePath = resolveSafeWorkspacePath(result.repositoryRoot, finding.path);
-    if (!safePath) {
-      vscode.window.showErrorMessage(
-        "Dependency Doctor: Refusing to apply fix for a path outside the analyzed workspace.",
+    if (analysis.stale) {
+      const choice = await vscode.window.showWarningMessage(
+        "Static analysis results may be stale because files or PR commits changed. Refresh analysis before invoking AI diagnosis.",
+        "Refresh Analysis",
+      );
+      if (choice === "Refresh Analysis") {
+        await this.refreshAnalysis();
+      }
+      return;
+    }
+
+    if (snap.aiState.status === "loading") {
+      return;
+    }
+
+    if (analysis.source === "local") {
+      const consent = await vscode.window.showInformationMessage(
+        "Send minimized local analysis metadata (relative paths, changed symbol/field names, line numbers, and dependency chains — never full source files or secrets) to Google Gemini via the local backend?",
+        { modal: true },
+        "Generate Diagnosis",
+      );
+      if (consent !== "Generate Diagnosis") {
+        return;
+      }
+    }
+
+    if (!this.aiService) {
+      vscode.window.showErrorMessage("Dependency Doctor: AI service is not initialized.");
+      return;
+    }
+
+    const target: "local" | "cloud" = analysis.source === "local" ? "local" : "cloud";
+    const health =
+      target === "local"
+        ? await this.healthService.checkLocal(config.localBackendUrl)
+        : await this.healthService.checkCloud(config.cloudBackendUrl);
+    this.state.setHealth({
+      ...this.state.getSnapshot().health,
+      [target]: health,
+    });
+    if (health.state !== "connected") {
+      this.state.failAI(-1, health.detail || `Dependency Doctor ${target} backend is offline.`, "unavailable");
+      void this.promptBackendUnavailable(
+        target,
+        target === "local" ? config.localBackendUrl : config.cloudBackendUrl,
       );
       return;
     }
 
-    await this.workspaceService.openLocalFile(
-      result.repositoryRoot,
-      finding.path,
-      finding.line ?? undefined,
+    const { requestId, signal } = this.state.beginAI(
+      `Generating AI diagnosis for ${analysis.repository}...`,
     );
+    try {
+      const aiView = await this.aiService.diagnoseAnalysis(config, analysis, signal);
+      this.state.completeAI(requestId, analysis.id, aiView);
+    } catch (err) {
+      if (err instanceof DependencyDoctorError && err.code === "request_cancelled") {
+        this.state.failAI(requestId, "", "cancelled");
+        return;
+      }
+      if (err instanceof DependencyDoctorError && err.statusCode === 401) {
+        await this.authService.clearStoredToken();
+        this.state.setAuth({ status: "signed_out" });
+      }
+      const message = toUserErrorMessage(err, "AI diagnosis failed.");
+      logger.error("AI diagnosis failed", err);
+      const nextStatus =
+        err instanceof DependencyDoctorError && err.code === "backend_offline"
+          ? "unavailable"
+          : "error";
+      this.state.failAI(requestId, message, nextStatus);
+    }
+  }
 
-    const previewLines = [
-      `# Suggested Fix Review: ${finding.path}`,
-      "",
-      `- **Evidence**: ${finding.evidence}`,
-      `- **Root Cause**: ${finding.root_cause}`,
-      `- **Suggested Fix**: ${finding.suggested_fix}`,
-      finding.code_example ? `- **Migration Hint**: \`${finding.code_example}\`` : "",
-      `- **Recommended Regression Test**: ${finding.regression_test}`,
-    ]
-      .filter(Boolean)
-      .join("\n");
+  public async openAISettings(): Promise<void> {
+    await vscode.commands.executeCommand(
+      "workbench.action.openSettings",
+      "dependencyDoctor.enableAIDiagnosis",
+    );
+  }
 
-    const previewDoc = await vscode.workspace.openTextDocument({
-      language: "markdown",
-      content: previewLines,
-    });
-    await vscode.window.showTextDocument(previewDoc, {
-      viewColumn: vscode.ViewColumn.Beside,
-      preview: true,
-    });
+  public async previewFix(finding: DiagnosisFinding): Promise<void> {
+    if (!this.fixService) {
+      return;
+    }
+    try {
+      await this.fixService.previewFix(finding, this.state.getSnapshot().analysisResult);
+    } catch (err) {
+      vscode.window.showWarningMessage(
+        `Dependency Doctor: ${toUserErrorMessage(err, "Unable to preview fix.")}`,
+      );
+    }
+  }
+
+  public async applySuggestedFix(finding: DiagnosisFinding): Promise<void> {
+    if (!this.fixService) {
+      return;
+    }
+    try {
+      const applied = await this.fixService.applyLocalFix(
+        finding,
+        this.state.getSnapshot().analysisResult,
+      );
+      if (applied) {
+        this.state.markLocalResultStale();
+        vscode.window.showInformationMessage(
+          `Dependency Doctor: Applied suggested edit to ${finding.path}. Previous analysis marked stale until reanalyzed.`,
+        );
+      }
+    } catch (err) {
+      vscode.window.showErrorMessage(
+        `Dependency Doctor: ${toUserErrorMessage(err, "Unable to apply suggested fix.")}`,
+      );
+    }
   }
 
   public async handleWebviewMessage(message: WebviewToExtensionMessage): Promise<void> {
@@ -543,6 +639,22 @@ export class DependencyDoctorController implements vscode.Disposable {
         } catch (err) {
           vscode.window.showWarningMessage(toUserErrorMessage(err));
         }
+        return;
+      case "diagnoseWithAI":
+        await this.diagnoseWithAI();
+        return;
+      case "cancelAI":
+        this.state.cancelAI();
+        return;
+      case "openAISettings":
+        await this.openAISettings();
+        return;
+      case "copyTestSuggestion":
+        await vscode.env.clipboard.writeText(message.text);
+        vscode.window.showInformationMessage("Dependency Doctor: Copied test recommendation to clipboard.");
+        return;
+      case "previewFix":
+        await this.previewFix(message.finding);
         return;
       case "applyFix":
         await this.applySuggestedFix(message.finding);

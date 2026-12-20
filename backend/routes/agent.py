@@ -23,7 +23,7 @@ async def diagnose_snapshot(
     response: Response,
     focus: FilePath | None = None,
 ) -> DiagnosisResponse:
-    """Return the complete static result with best-effort Bedrock advice."""
+    """Return the complete static result with best-effort Gemini advice."""
     require_loopback(request)
     response.headers["Cache-Control"] = "no-store"
     analyze = (
