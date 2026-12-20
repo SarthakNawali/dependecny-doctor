@@ -1,153 +1,127 @@
-import { ExternalLink, FileCode2 } from "lucide-react";
-import { AnalysisViewModel } from "../types";
+import { ChevronDown, ExternalLink, FileCode2, X } from "lucide-react";
+import { AnalysisViewModel, NormalizedGraphEdge } from "../types";
 
 interface FileDetailsProps {
   analysis: AnalysisViewModel;
   nodeId?: string;
   onOpenFile: (nodeId: string, line?: number) => void;
+  onSelectNode?: (nodeId?: string) => void;
+  inline?: boolean;
 }
 
-export function FileDetails({ analysis, nodeId, onOpenFile }: FileDetailsProps) {
-  if (!nodeId) {
-    return (
-      <div className="dd-card rounded-md p-3 text-xs opacity-75">
-        Click any file node in the dependency graph or file list to inspect its dependencies, dependents, and breaking-change evidence.
-      </div>
-    );
-  }
-
+export function FileDetails({ analysis, nodeId, onOpenFile, onSelectNode, inline }: FileDetailsProps) {
+  if (!nodeId) return <p className="muted">Select a file to see its imports and findings.</p>;
   const node = analysis.nodes.find((n) => n.id === nodeId);
   const change = analysis.changedFiles.find((c) => c.path === nodeId);
-  const impacts = analysis.impactedFiles.filter((i) => i.path === nodeId);
-  const dependencies = analysis.edges
-    .filter((e) => e.source === nodeId)
-    .map((e) => e.target);
-  const dependents = analysis.edges
-    .filter((e) => e.target === nodeId)
-    .map((e) => e.source);
-
-  const primaryLine = impacts[0]?.evidence[0]?.line ?? change?.symbols[0]?.head_line ?? undefined;
+  const impacts = analysis.impactedFiles
+    .filter((i) => i.path === nodeId)
+    .sort((a, b) => b.evidence.length - a.evidence.length);
+  const openLine = impacts[0]?.evidence[0]?.line ?? change?.symbols[0]?.head_line ?? undefined;
+  const risk = node?.risk ?? impacts[0]?.risk ?? change?.risk;
+  const canOpen = analysis.source === "github" || change?.status !== "removed";
+  const connections = (label: string, edges: NormalizedGraphEdge[], end: "source" | "target") => (
+    <details className="disclosure" open={!inline && edges.length <= 5}>
+      <summary>
+        <ChevronDown size={16} />
+        {label} <span className="count">{edges.length}</span>
+      </summary>
+      {!edges.length && <p className="muted">None in this graph</p>}
+      <ul>
+        {edges.map((edge) => (
+          <li key={edge.id}>
+            <button
+              className="connection"
+              title={edge[end]}
+              onClick={() => (onSelectNode ? onSelectNode(edge[end]) : onOpenFile(edge[end]))}
+            >
+              <FileCode2 size={15} />
+              <span>
+                {edge[end]}
+                {edge.symbols.length > 0 && <small>{edge.symbols.join(", ")}</small>}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
 
   return (
-    <div className="dd-card flex flex-col gap-3 rounded-md p-3 text-xs">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5 font-semibold">
-            <FileCode2 className="h-4 w-4 shrink-0 text-sky-400" />
-            <span className="truncate" title={nodeId}>
-              {node?.fileName ?? nodeId}
-            </span>
-          </div>
-          <div className="truncate text-[11px] opacity-70" title={nodeId}>
-            {nodeId}
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => onOpenFile(nodeId, primaryLine)}
-          className="dd-btn-secondary inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[11px]"
-        >
-          <span>{analysis.source === "github" ? "Open on GitHub" : "Open File"}</span>
-          <ExternalLink className="h-3 w-3" />
-        </button>
-      </div>
-
-      {node && (
-        <div className="flex flex-wrap gap-1.5 text-[10px]">
-          <span className="rounded border border-current/20 px-1.5 py-0.5 uppercase">
-            Change: {node.changeStatus}
-          </span>
-          <span className="rounded border border-current/20 px-1.5 py-0.5 uppercase">
-            Impact: {node.impactRole}
-          </span>
-          {node.risk && (
-            <span className="rounded border border-current/20 px-1.5 py-0.5 uppercase">
-              Risk: {node.risk}
-            </span>
+    <section className="file-details" aria-label={`Details for ${nodeId}`}>
+      {!inline && (
+        <div className="field-label">
+          <h2>
+            <FileCode2 size={17} />
+            {node?.fileName ?? nodeId.split("/").pop()}
+          </h2>
+          {onSelectNode && (
+            <button
+              aria-label="Close file details"
+              className="icon-action"
+              onClick={() => onSelectNode()}
+            >
+              <X size={16} />
+            </button>
           )}
         </div>
       )}
-
+      <p className="muted">
+        {nodeId}
+        {risk && <span className={`risk-${risk}`}> · {risk} risk</span>}
+      </p>
+      {node?.inCycle && <p className="warning">Part of a circular dependency</p>}
+      {impacts.map((impact, index) => (
+        <div className="detail-block" key={index}>
+          <h3>{impact.relation === "direct" ? "Direct" : "Indirect"} impact</h3>
+          {impact.evidence.map((item, i) => (
+            <button key={i} className="evidence" onClick={() => onOpenFile(nodeId, item.line)}>
+              <span>
+                Line {item.line} <ExternalLink size={13} />
+              </span>
+              {item.message}
+            </button>
+          ))}
+          <p className="muted">
+            {impact.chain.length > 2 ? impact.chain.join(" → ") : `From ${impact.source}`}
+          </p>
+          {!impact.evidence.length && <p>{impact.reason}</p>}
+        </div>
+      ))}
       {change && (
-        <div className="rounded border border-current/15 p-2">
-          <div className="font-semibold">Change Details</div>
-          <p className="mt-0.5 text-[11px] opacity-85">{change.reason}</p>
-          {change.symbols.length > 0 && (
-            <ul className="mt-1.5 flex flex-col gap-1 text-[11px]">
-              {change.symbols.map((sym, idx) => (
-                <li key={`${sym.name}-${idx}`} className="rounded bg-black/15 px-2 py-1">
-                  <span className="font-medium">{sym.name}</span> ({sym.kind}, {sym.status})
-                  {sym.removed_fields.length > 0 && (
-                    <span className="block text-red-400">
-                      Removed fields: {sym.removed_fields.join(", ")}
-                    </span>
-                  )}
-                  {sym.added_fields.length > 0 && (
-                    <span className="block text-emerald-400">
-                      Added fields: {sym.added_fields.join(", ")}
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-
-      {impacts.length > 0 && (
-        <div className="rounded border border-current/15 p-2">
-          <div className="font-semibold">Impact & Evidence</div>
-          {impacts.map((imp, idx) => (
-            <div key={`${imp.source}-${idx}`} className="mt-1 text-[11px]">
-              <div className="opacity-85">
-                {imp.relation.toUpperCase()} via <span className="font-medium">{imp.source}</span>
-              </div>
-              <div className="text-[10px] opacity-65">Chain: {imp.chain.join(" → ")}</div>
-              {imp.evidence.map((ev, eIdx) => (
-                <button
-                  key={`${ev.code}-${eIdx}`}
-                  type="button"
-                  onClick={() => onOpenFile(nodeId, ev.line)}
-                  className="mt-1 block w-full rounded bg-orange-500/10 px-2 py-1 text-left text-orange-300 hover:bg-orange-500/20"
-                >
-                  Line {ev.line} [{ev.code}]: {ev.message}
-                </button>
-              ))}
+        <div className="detail-block">
+          <h3 className="capitalize">{change.status}</h3>
+          {change.previous_path && <p className="muted">Previously {change.previous_path}</p>}
+          <p>{change.reason}</p>
+          {change.symbols.map((s, i) => (
+            <div className="symbol" key={i}>
+              <code>{s.name}</code>{" "}
+              <span className="muted">
+                {s.kind} · {s.status}
+              </span>
+              {!!s.removed_fields.length && (
+                <p className="negative">Removed {s.removed_fields.join(", ")}</p>
+              )}
+              {!!s.added_fields.length && <p className="positive">Added {s.added_fields.join(", ")}</p>}
             </div>
           ))}
         </div>
       )}
-
-      <div className="grid grid-cols-2 gap-2 text-[11px]">
-        <div className="rounded border border-current/15 p-2">
-          <div className="font-semibold">Imports ({dependencies.length})</div>
-          <ul className="mt-1 flex flex-col gap-0.5 opacity-80">
-            {dependencies.length === 0 ? (
-              <li>None</li>
-            ) : (
-              dependencies.map((dep) => (
-                <li key={dep} className="truncate" title={dep}>
-                  {dep}
-                </li>
-              ))
-            )}
-          </ul>
-        </div>
-        <div className="rounded border border-current/15 p-2">
-          <div className="font-semibold">Imported By ({dependents.length})</div>
-          <ul className="mt-1 flex flex-col gap-0.5 opacity-80">
-            {dependents.length === 0 ? (
-              <li>None</li>
-            ) : (
-              dependents.map((dep) => (
-                <li key={dep} className="truncate" title={dep}>
-                  {dep}
-                </li>
-              ))
-            )}
-          </ul>
-        </div>
-      </div>
-    </div>
+      {!inline && canOpen && (
+        <button className="action dd-btn-secondary" onClick={() => onOpenFile(nodeId, openLine)}>
+          <ExternalLink size={15} />
+          {analysis.source === "github" ? "Open on GitHub" : "Open file"}
+        </button>
+      )}
+      {connections(
+        "Imports",
+        analysis.edges.filter((e) => e.source === nodeId),
+        "target",
+      )}
+      {connections(
+        "Imported by",
+        analysis.edges.filter((e) => e.target === nodeId),
+        "source",
+      )}
+    </section>
   );
 }

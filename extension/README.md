@@ -10,6 +10,13 @@ Diagnose code changes before they break your codebase using static TypeScript/Ja
 - **Inline Diagnostics & Code Actions**: Line-level predicted impact diagnostics (`Dependency Doctor`) for local workspace analyses with Quick Fix actions to inspect the graph or reanalyze.
 - **AI Diagnosis Readiness**: Displays structured AI root-cause/fix/test findings when `dependencyDoctor.enableAIDiagnosis` is enabled on the backend (`POST /agent/diagnose`); static dependency analysis works completely offline without Bedrock.
 
+## Reading a report
+
+1. Select **Local** or **GitHub PR** in the sidebar, choose the source and run the analysis.
+2. Review the risk and affected file counts. Click the file and line in the summary to open the first finding. Expand a file under **Needs attention** to see all its findings and dependency paths.
+3. Choose **Open Dependency Graph**. When the selected file has connections, the graph starts with its imports and the files that import it. Select another file to follow its connections, or choose **All files** for a wider view. Search to narrow large graphs.
+4. Use **Files** for a searchable list of changed and affected files. If **Partial analysis** appears, open it to see which checks were incomplete.
+
 ## Prerequisites
 
 - **Node.js** 20+ (tested on Node v24.15.0) and **npm**

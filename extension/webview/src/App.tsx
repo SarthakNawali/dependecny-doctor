@@ -1,5 +1,6 @@
+import { ChevronDown, RefreshCw, Square } from "lucide-react";
+import { BackendStatus } from "./components/BackendStatus";
 import { ErrorState, LoadingState } from "./components/ErrorState";
-import { Header } from "./components/Header";
 import { ModeSelector } from "./components/ModeSelector";
 import { useAnalysis } from "./hooks/useAnalysis";
 import { useVSCodeState } from "./hooks/useVSCode";
@@ -17,40 +18,55 @@ interface AppProps {
 export function App({ surfaceOverride, initialSnapshot }: AppProps) {
   const { state, postMessage } = useVSCodeState(initialSnapshot);
   const analysis = useAnalysis(state, postMessage);
-  const surface =
-    surfaceOverride ??
-    (document.body.getAttribute("data-surface") === "graph" ? "graph" : "sidebar");
+  const surface = surfaceOverride ?? document.body.dataset.surface;
 
   if (surface === "graph") {
     return <Dashboard state={state} postMessage={postMessage} />;
   }
 
+  const Setup = state.mode === "local" ? LocalAnalysis : GithubAnalysis;
+  const setup = <Setup state={state} isAnalyzing={analysis.isAnalyzing} postMessage={postMessage} />;
+  const result = analysis.result;
   return (
-    <div className="flex min-h-screen flex-col gap-2.5 p-2.5">
-      <Header
-        compact
-        mode={state.mode}
-        health={state.health}
-        onCheckBackend={() => postMessage({ type: "checkBackend" })}
-      />
-
+    <main className="sidebar">
       <ModeSelector mode={state.mode} onChange={analysis.setMode} />
-
-      {state.mode === "local" ? (
-        <LocalAnalysis state={state} isAnalyzing={analysis.isAnalyzing} postMessage={postMessage} />
+      {result ? (
+        <div className="source-actions">
+          <details className="disclosure" key={result.id}>
+            <summary>
+              <ChevronDown size={16} />
+              {state.mode === "local" ? "Change workspace" : "Change pull request"}
+            </summary>
+            {setup}
+          </details>
+          <button
+            className="text-action"
+            onClick={analysis.isAnalyzing ? analysis.cancelAnalysis : analysis.refreshAnalysis}
+          >
+            {analysis.isAnalyzing ? (
+              <>
+                <Square size={14} />
+                Cancel
+              </>
+            ) : (
+              <>
+                <RefreshCw size={14} />
+                Refresh
+              </>
+            )}
+          </button>
+        </div>
       ) : (
-        <GithubAnalysis state={state} isAnalyzing={analysis.isAnalyzing} postMessage={postMessage} />
+        setup
       )}
 
       {analysis.isAnalyzing && <LoadingState message={analysis.stage} />}
+      {analysis.error && <ErrorState message={analysis.error} onRetry={analysis.refreshAnalysis} />}
 
-      {analysis.error && (
-        <ErrorState message={analysis.error} onRetry={analysis.refreshAnalysis} />
-      )}
-
-      {analysis.result && (
+      {result && (
         <AnalysisReport
-          analysis={analysis.result}
+          key={result.id}
+          analysis={result}
           enableAIDiagnosis={state.enableAIDiagnosis}
           selectedNodeId={analysis.selectedNodeId}
           onOpenGraph={analysis.openGraph}
@@ -60,7 +76,8 @@ export function App({ surfaceOverride, initialSnapshot }: AppProps) {
           onClear={analysis.clearAnalysis}
         />
       )}
-    </div>
+      <BackendStatus health={state.health} onRefresh={() => postMessage({ type: "checkBackend" })} />
+    </main>
   );
 }
 

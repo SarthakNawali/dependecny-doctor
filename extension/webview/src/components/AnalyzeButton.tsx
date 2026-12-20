@@ -15,28 +15,15 @@ export function AnalyzeButton({
   onAnalyze,
   onCancel,
 }: AnalyzeButtonProps) {
-  if (isAnalyzing) {
-    return (
-      <button
-        type="button"
-        onClick={onCancel}
-        className="flex w-full items-center justify-center gap-1.5 rounded border border-red-500/60 bg-red-500/20 px-3 py-2 text-xs font-semibold text-red-300 hover:bg-red-500/30"
-      >
-        <Square className="h-3.5 w-3.5" />
-        <span>Cancel Analysis</span>
-      </button>
-    );
-  }
-
-  return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={onAnalyze}
-      className="dd-btn-primary flex w-full items-center justify-center gap-1.5 rounded px-3 py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
-    >
-      <Play className="h-3.5 w-3.5" />
-      <span>{label}</span>
+  return isAnalyzing ? (
+    <button className="action dd-btn-secondary" onClick={onCancel}>
+      <Square size={14} />
+      Cancel analysis
+    </button>
+  ) : (
+    <button className="action dd-btn-primary" disabled={disabled} onClick={onAnalyze}>
+      <Play size={15} />
+      {label}
     </button>
   );
 }

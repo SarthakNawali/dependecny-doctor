@@ -1,8 +1,4 @@
-import {
-  AnalysisReport,
-  FileChange,
-  Impact,
-} from "../types/analysis";
+import { AnalysisReport, FileChange, Impact, RiskLevel } from "../types/analysis";
 import {
   DependencyGraph,
   NodeChangeStatus,
@@ -10,6 +6,8 @@ import {
   NormalizedGraphEdge,
   NormalizedGraphNode,
 } from "../types/graph";
+
+const severity: Record<RiskLevel, number> = { low: 0, medium: 1, high: 2 };
 
 function splitPathParts(filePath: string): { fileName: string; directory: string } {
   const idx = filePath.lastIndexOf("/");
@@ -34,16 +32,22 @@ export function normalizeGraphData(
     changeByPath.set(change.path, change);
   }
 
-  const impactByPath = new Map<string, Impact>();
-  for (const impact of report.impacts) {
-    const existing = impactByPath.get(impact.path);
-    if (!existing || (existing.relation === "indirect" && impact.relation === "direct")) {
-      impactByPath.set(impact.path, impact);
-    }
-  }
-
+  // One file may be affected by several changes. Keep the strongest reported
+  // risk and count all findings, even when the file itself also changed.
+  const strongest = new Map<string, Impact | FileChange>(changeByPath);
+  const evidenceCount = new Map<string, number>();
   const directSet = new Set(report.direct_files);
   const indirectSet = new Set(report.indirect_files);
+  for (const impact of report.impacts) {
+    const existing = strongest.get(impact.path);
+    if (!existing || severity[impact.risk] > severity[existing.risk]) {
+      strongest.set(impact.path, impact);
+    }
+    evidenceCount.set(impact.path, (evidenceCount.get(impact.path) ?? 0) + impact.evidence.length);
+    if (impact.relation === "direct") directSet.add(impact.path);
+    else indirectSet.add(impact.path);
+  }
+
   const cycleFiles = new Set<string>();
   const cycleEdgeKeys = new Set<string>();
 
@@ -66,13 +70,13 @@ export function normalizeGraphData(
     nodeIds.add(fileNode.id);
     const { fileName, directory } = splitPathParts(fileNode.id);
     const change = changeByPath.get(fileNode.id);
-    const impact = impactByPath.get(fileNode.id);
+    const finding = strongest.get(fileNode.id);
 
     const changeStatus: NodeChangeStatus = change ? change.status : "unchanged";
     let impactRole: NodeImpactRole = "unaffected";
-    if (impact?.relation === "direct" || directSet.has(fileNode.id)) {
+    if (directSet.has(fileNode.id)) {
       impactRole = "direct";
-    } else if (impact?.relation === "indirect" || indirectSet.has(fileNode.id)) {
+    } else if (indirectSet.has(fileNode.id)) {
       impactRole = "indirect";
     }
 
@@ -82,11 +86,11 @@ export function normalizeGraphData(
       directory,
       changeStatus,
       impactRole,
-      risk: change?.risk ?? impact?.risk,
-      reason: change?.reason ?? impact?.reason,
+      risk: finding?.risk,
+      reason: finding?.reason,
       diagnosticsCount: fileNode.diagnostics.length,
       otherImportsCount: fileNode.other_imports.length,
-      evidenceCount: impact?.evidence.length ?? 0,
+      evidenceCount: evidenceCount.get(fileNode.id) ?? 0,
       inCycle: cycleFiles.has(fileNode.id),
     });
   }

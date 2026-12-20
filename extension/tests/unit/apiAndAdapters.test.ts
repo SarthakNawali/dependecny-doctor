@@ -12,6 +12,16 @@ import {
 import { SYNTHETIC_SIX_FILE_RESPONSE } from "../fixtures/syntheticAnalysisFixture";
 
 describe("Analysis adapter & synthetic 6-file fixture", () => {
+  it("keeps the strongest reported risk and all evidence on a file with several impacts", () => {
+    const data = structuredClone(SYNTHETIC_SIX_FILE_RESPONSE);
+    const impact = data.analysis.impacts[0];
+    data.analysis.impacts.unshift({ ...impact, evidence: [], risk: "low" });
+    data.analysis.impacts.push({ ...impact, source: "src/profile.ts" });
+    data.analysis.changes.push({ ...data.analysis.changes[0], path: impact.path, risk: "low" });
+    const node = adaptAnalysisResponse(data).nodes.find((n) => n.id === impact.path);
+    expect(node).toMatchObject({ risk: "high", impactRole: "direct", evidenceCount: 2 });
+  });
+
   it("normalizes modified, direct, indirect, and unaffected files accurately", () => {
     const view = adaptAnalysisResponse(SYNTHETIC_SIX_FILE_RESPONSE, {
       repositoryHtmlUrl: "https://github.com/example/shop",
@@ -68,7 +78,9 @@ describe("Path, URL, message, and log security", () => {
       type: "setMode",
       mode: "github",
     });
-    expect(parseWebviewMessage({ type: "selectRepository", fullName: "SarthakNawali/money" })).not.toBeNull();
+    expect(
+      parseWebviewMessage({ type: "selectRepository", fullName: "SarthakNawali/money" }),
+    ).not.toBeNull();
     expect(parseWebviewMessage({ type: "selectRepository", fullName: "../../evil" })).toBeNull();
     expect(parseWebviewMessage({ type: "selectPullRequest", number: -1 })).toBeNull();
     expect(parseWebviewMessage({ type: "execShell", cmd: "whoami" })).toBeNull();

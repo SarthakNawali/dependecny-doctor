@@ -1,23 +1,68 @@
-export function GraphLegend() {
-  const items = [
-    { label: "Modified", dot: "bg-red-500" },
-    { label: "Added", dot: "bg-sky-500" },
-    { label: "Deleted", dot: "bg-red-400 border border-dashed border-red-200" },
-    { label: "Renamed", dot: "bg-purple-500" },
-    { label: "Direct Impact", dot: "bg-orange-500" },
-    { label: "Indirect Impact", dot: "bg-amber-400" },
-    { label: "Unaffected", dot: "bg-slate-500" },
-  ];
+import { useReactFlow } from "@xyflow/react";
+import { ArrowRight, Maximize, Minus, Plus } from "lucide-react";
 
+export const fitOptions = { padding: 0.12, maxZoom: 1.15 };
+
+export function GraphLegend({
+  visible,
+  total,
+  edges,
+  totalEdges,
+  broken,
+}: {
+  visible: number;
+  total: number;
+  edges: number;
+  totalEdges: number;
+  broken: boolean;
+}) {
+  const { zoomIn, zoomOut, fitView } = useReactFlow();
   return (
-    <div className="flex flex-wrap items-center gap-3 text-[11px] opacity-85">
-      {items.map((item) => (
-        <span key={item.label} className="flex items-center gap-1.5">
-          <span className={`inline-block h-2.5 w-2.5 rounded-full ${item.dot}`} />
-          <span>{item.label}</span>
+    <footer className="graph-legend">
+      <span role="status" title={`${edges} of ${totalEdges} connections shown`}>
+        {visible} of {total} files
+      </span>
+      <span>
+        Importer <ArrowRight size={15} /> dependency
+      </span>
+      {broken && (
+        <span className="negative">
+          <i />
+          Broken import
         </span>
-      ))}
-      <span className="ml-auto opacity-70">Edges: importer → dependency</span>
-    </div>
+      )}
+      <span>
+        {edges} {edges === 1 ? "connection" : "connections"}
+      </span>
+      <div className="zoom-actions">
+        <button
+          className="icon-action"
+          disabled={!visible}
+          title="Zoom out"
+          aria-label="Zoom out"
+          onClick={() => void zoomOut()}
+        >
+          <Minus size={16} />
+        </button>
+        <button
+          className="icon-action"
+          disabled={!visible}
+          title="Zoom in"
+          aria-label="Zoom in"
+          onClick={() => void zoomIn()}
+        >
+          <Plus size={16} />
+        </button>
+        <button
+          className="icon-action"
+          disabled={!visible}
+          title="Fit graph"
+          aria-label="Fit graph"
+          onClick={() => void fitView(fitOptions)}
+        >
+          <Maximize size={15} />
+        </button>
+      </div>
+    </footer>
   );
 }

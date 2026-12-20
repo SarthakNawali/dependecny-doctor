@@ -1,38 +1,37 @@
 import dagre from "@dagrejs/dagre";
 import { Edge, MarkerType, Node } from "@xyflow/react";
-import {
-  GraphLayoutMode,
-  NormalizedGraphEdge,
-  NormalizedGraphNode,
-} from "../types";
+import { GraphLayoutMode, NormalizedGraphEdge, NormalizedGraphNode } from "../types";
 
 export interface PositionedNodeData extends NormalizedGraphNode {
   [key: string]: unknown;
+  vertical?: boolean;
   isSelected?: boolean;
   isRelated?: boolean;
   relationToSelected?: "dependency" | "dependent";
   isDimmed?: boolean;
 }
 
-const NODE_WIDTH = 232;
-const NODE_HEIGHT = 78;
+export const NODE_WIDTH = 184;
+export const NODE_HEIGHT = 68;
 
 export function layoutGraph(
   nodes: NormalizedGraphNode[],
   edges: NormalizedGraphEdge[],
   mode: GraphLayoutMode,
   selectedNodeId?: string,
+  vertical = false,
 ): {
   flowNodes: Node<PositionedNodeData>[];
   flowEdges: Edge[];
 } {
   const { dependencies, dependents } = computeNeighborhoodRoles(edges, selectedNodeId);
-  const hasSelection = Boolean(selectedNodeId);
+  const hasSelection = nodes.some((node) => node.id === selectedNodeId);
 
+  const width = vertical ? 144 : NODE_WIDTH;
   const positions =
     mode === "radial"
       ? computeRadialPositions(nodes)
-      : computeDagrePositions(nodes, edges);
+      : computeDagrePositions(nodes, edges, vertical, width);
 
   const flowNodes: Node<PositionedNodeData>[] = nodes.map((node) => {
     const pos = positions.get(node.id) ?? { x: 0, y: 0 };
@@ -45,16 +44,17 @@ export function layoutGraph(
     return {
       id: node.id,
       type: "dependencyNode",
+      width,
+      height: NODE_HEIGHT,
+      ariaLabel: [node.id, node.changeStatus, node.impactRole].join(", "),
+      ariaRole: "button",
       position: pos,
       data: {
         ...node,
+        vertical,
         isSelected,
         isRelated,
-        relationToSelected: isDependency
-          ? "dependency"
-          : isDependent
-            ? "dependent"
-            : undefined,
+        relationToSelected: isDependency ? "dependency" : isDependent ? "dependent" : undefined,
         isDimmed,
       },
       selected: isSelected,
@@ -67,20 +67,21 @@ export function layoutGraph(
     const touchesSelected = isOutgoingFromSelected || isIncomingToSelected;
     const isDimmed = hasSelection && !touchesSelected;
 
-    const strokeColor = edge.isCycleEdge
-      ? "#f59e0b"
-      : isOutgoingFromSelected
-        ? "#38bdf8"
-        : isIncomingToSelected
-          ? "#fb923c"
-          : "#94a3b8";
+    const strokeColor = edge.broken
+      ? "var(--negative)"
+      : edge.isCycleEdge
+        ? "var(--warning)"
+        : touchesSelected
+          ? "var(--accent)"
+          : "var(--edge)";
 
     return {
       id: edge.id,
       source: edge.source,
       target: edge.target,
       type: "dependencyEdge",
-      animated: edge.isCycleEdge || touchesSelected,
+      selectable: false,
+      focusable: false,
       markerEnd: {
         type: MarkerType.ArrowClosed,
         width: 16,
@@ -88,6 +89,8 @@ export function layoutGraph(
         color: strokeColor,
       },
       data: {
+        strokeColor,
+        broken: edge.broken,
         symbols: edge.symbols,
         importCount: edge.importCount,
         isCycleEdge: edge.isCycleEdge,
@@ -108,6 +111,8 @@ export function layoutGraph(
 function computeDagrePositions(
   nodes: NormalizedGraphNode[],
   edges: NormalizedGraphEdge[],
+  vertical: boolean,
+  width: number,
 ): Map<string, { x: number; y: number }> {
   const positions = new Map<string, { x: number; y: number }>();
   if (nodes.length === 0) {
@@ -141,15 +146,15 @@ function computeDagrePositions(
     const graph = new dagre.graphlib.Graph();
     graph.setDefaultEdgeLabel(() => ({}));
     graph.setGraph({
-      rankdir: "LR",
-      nodesep: 56,
-      ranksep: 120,
+      rankdir: vertical ? "TB" : "LR",
+      nodesep: vertical ? 14 : 38,
+      ranksep: vertical ? 50 : 60,
       marginx: 24,
       marginy: 24,
     });
 
     for (const node of connectedNodes) {
-      graph.setNode(node.id, { width: NODE_WIDTH, height: NODE_HEIGHT });
+      graph.setNode(node.id, { width, height: NODE_HEIGHT });
     }
     for (const edge of layoutEdges) {
       graph.setEdge(edge.source, edge.target);
@@ -160,7 +165,7 @@ function computeDagrePositions(
     for (const node of connectedNodes) {
       const placed = graph.node(node.id);
       if (placed) {
-        const x = Math.round(placed.x - NODE_WIDTH / 2);
+        const x = Math.round(placed.x - width / 2);
         const y = Math.round(placed.y - NODE_HEIGHT / 2);
         positions.set(node.id, { x, y });
         maxConnectedBottom = Math.max(maxConnectedBottom, y + NODE_HEIGHT);
@@ -173,8 +178,8 @@ function computeDagrePositions(
     const columns =
       isolatedNodes.length <= 2
         ? isolatedNodes.length
-        : Math.min(4, Math.ceil(Math.sqrt(isolatedNodes.length)));
-    const colStep = NODE_WIDTH + 48;
+        : Math.min(vertical ? 2 : 4, Math.ceil(Math.sqrt(isolatedNodes.length)));
+    const colStep = width + 48;
     const rowStep = NODE_HEIGHT + 36;
     const startY = connectedNodes.length > 0 ? maxConnectedBottom + 64 : 24;
 
@@ -200,30 +205,20 @@ function computeRadialPositions(nodes: NormalizedGraphNode[]): Map<string, { x: 
     (n) => n.changeStatus === "unchanged" && n.impactRole === "unaffected",
   );
 
-  const rings: Array<{ items: NormalizedGraphNode[]; radius: number }> = [
-    { items: changed, radius: 0 },
-    { items: direct, radius: 280 },
-    { items: indirect, radius: 520 },
-    { items: unaffected, radius: 740 },
-  ];
-
-  for (const ring of rings) {
-    if (ring.items.length === 0) {
-      continue;
-    }
-    if (ring.radius === 0) {
-      ring.items.forEach((node, idx) => {
-        positions.set(node.id, { x: 0, y: idx * 110 });
-      });
-      continue;
-    }
-    ring.items.forEach((node, idx) => {
-      const angle = (2 * Math.PI * idx) / ring.items.length;
+  let radius = 0;
+  for (const ring of [changed, direct, indirect, unaffected]) {
+    if (!ring.length) continue;
+    // The minimum chord length accommodates each node even on crowded rings.
+    const diameter = Math.hypot(NODE_WIDTH, NODE_HEIGHT) + 16;
+    if (ring.length > 1) radius = Math.max(radius, diameter / (2 * Math.sin(Math.PI / ring.length)));
+    ring.forEach((node, idx) => {
+      const angle = (2 * Math.PI * idx) / ring.length;
       positions.set(node.id, {
-        x: Math.round(Math.cos(angle) * ring.radius),
-        y: Math.round(Math.sin(angle) * ring.radius),
+        x: Math.round(Math.cos(angle) * radius),
+        y: Math.round(Math.sin(angle) * radius),
       });
     });
+    radius += diameter;
   }
 
   return positions;

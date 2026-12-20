@@ -1,4 +1,4 @@
-import { FolderGit2, RefreshCw, ShieldAlert } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { AnalyzeButton } from "../components/AnalyzeButton";
 import { ExtensionStateSnapshot, WebviewToExtensionMessage } from "../types";
 
@@ -10,91 +10,74 @@ interface LocalAnalysisProps {
 
 export function LocalAnalysis({ state, isAnalyzing, postMessage }: LocalAnalysisProps) {
   const selected = state.workspaces.find((w) => w.path === state.selectedWorkspacePath);
-  const localState = state.health.local.state;
-  const localConnected = localState === "connected";
-  const localChecking = localState === "connecting" || localState === "disconnected";
-  const canAnalyze = Boolean(state.trusted && selected?.isGitRepo && localConnected);
-
+  const local = state.health.local;
+  const ready = local.state === "connected";
+  const checking = local.state === "connecting" || local.state === "disconnected";
   return (
-    <div className="flex flex-col gap-2.5">
-      {!state.trusted && (
-        <div className="flex items-start gap-2 rounded border border-amber-500/50 bg-amber-500/10 p-2.5 text-[11px] text-amber-300">
-          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>Local analysis is disabled in untrusted workspaces. Trust the workspace or switch to GitHub PR mode.</span>
-        </div>
-      )}
-
-      <div className="dd-card flex flex-col gap-2 rounded-md p-2.5 text-xs">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5 font-semibold">
-            <FolderGit2 className="h-3.5 w-3.5" />
-            <span>Workspace</span>
-          </div>
+    <section className="setup">
+      <div className="field">
+        <div className="field-label">
+          <label htmlFor="workspace">Workspace</label>
           <button
-            type="button"
+            className="icon-action"
             onClick={() => postMessage({ type: "refreshWorkspaces" })}
             title="Refresh workspace folders"
-            className="dd-btn-secondary rounded p-1"
+            aria-label="Refresh workspace folders"
           >
-            <RefreshCw className="h-3 w-3" />
+            <RefreshCw size={15} />
           </button>
         </div>
-
         <select
-          aria-label="Select local workspace"
-          value={state.selectedWorkspacePath ?? ""}
-          onChange={(e) => {
-            if (e.target.value) {
-              postMessage({ type: "selectWorkspace", path: e.target.value });
-            }
-          }}
-          className="dd-input w-full rounded px-2 py-1.5 text-xs"
+          id="workspace"
+          className="dd-input"
+          value={selected?.path ?? ""}
+          disabled={!state.workspaces.length || isAnalyzing}
+          onChange={(e) => postMessage({ type: "selectWorkspace", path: e.target.value })}
         >
-          {state.workspaces.length === 0 ? (
-            <option value="">No open workspace folder</option>
-          ) : (
-            state.workspaces.map((ws) => (
-              <option key={ws.id} value={ws.path}>
-                {ws.name} {ws.isGitRepo ? "" : "(Not a Git repo)"}
-              </option>
-            ))
+          {!selected && (
+            <option disabled value="">
+              {state.workspaces.length ? "Choose a folder" : "No folder open"}
+            </option>
           )}
+          {state.workspaces.map((ws) => (
+            <option key={ws.id} value={ws.path}>
+              {ws.name}
+              {!ws.isGitRepo && " (no Git repository)"}
+            </option>
+          ))}
         </select>
-
-        {selected && !selected.isGitRepo && (
-          <p className="text-[11px] text-amber-400">
-            Selected folder does not contain a .git directory.
-          </p>
-        )}
-
-        {selected?.hasUnsavedFiles && (
-          <p className="text-[11px] text-amber-300">
-            Unsaved editor edits detected. Analysis covers saved files against Git HEAD.
-          </p>
-        )}
-
-        {localChecking && (
-          <p className="text-[11px] text-amber-300">
-            Checking local analysis backend ({state.health.local.url})...
-          </p>
-        )}
-
-        {!localConnected && !localChecking && (
-          <p className="text-[11px] text-amber-400">
-            Local analysis backend ({state.health.local.url}) is offline. Start with{" "}
-            <code>python -m backend.main</code>.
-            {state.health.local.detail ? ` (${state.health.local.detail})` : ""}
-          </p>
+        {!state.trusted ? (
+          <p className="warning">Trust this workspace to analyze it locally, or switch to GitHub PR.</p>
+        ) : !selected?.isGitRepo ? (
+          <p className="muted">Open a Git repository in VS Code to analyze changes.</p>
+        ) : selected.hasUnsavedFiles ? (
+          <p className="warning">Some edits are unsaved. You can save them when you start analysis.</p>
+        ) : (
+          <p className="muted">Compare saved changes with the last commit.</p>
         )}
       </div>
-
+      {checking && (
+        <p className="muted" role="status">
+          Checking the local service…
+        </p>
+      )}
+      {!ready && !checking && (
+        <div className="warning" role="alert">
+          <p>Local service offline. Run this in the Dependency Doctor project, then recheck below.</p>
+          <code className="command">python -m backend.main</code>
+          <details>
+            <summary>Connection details</summary>
+            {local.url} {local.detail}
+          </details>
+        </div>
+      )}
       <AnalyzeButton
-        label="Analyze Local Changes"
-        disabled={!canAnalyze}
+        label="Analyze local changes"
+        disabled={!state.trusted || !selected?.isGitRepo || !ready}
         isAnalyzing={isAnalyzing}
         onAnalyze={() => postMessage({ type: "analyzeLocal" })}
         onCancel={() => postMessage({ type: "cancelAnalysis" })}
       />
-    </div>
+    </section>
   );
 }

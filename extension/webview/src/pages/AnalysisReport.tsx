@@ -1,6 +1,8 @@
+import { ChevronDown, Sparkles, Trash2 } from "lucide-react";
 import { AIDiagnosis } from "../components/AIDiagnosis";
 import { ChangedFiles } from "../components/ChangedFiles";
 import { ImpactSummary } from "../components/ImpactSummary";
+import { reportWarnings, WarningLabel, Warnings } from "../components/Warnings";
 import { AnalysisViewModel, DiagnosisFinding } from "../types";
 
 interface AnalysisReportProps {
@@ -24,42 +26,46 @@ export function AnalysisReport({
   onReviewFix,
   onClear,
 }: AnalysisReportProps) {
+  const warnings = reportWarnings(analysis);
   return (
-    <div className="flex flex-col gap-2.5">
-      <ImpactSummary analysis={analysis} onOpenGraph={onOpenGraph} showGraphButton />
-
-      {analysis.warnings.length > 0 && (
-        <div className="rounded border border-amber-500/40 bg-amber-500/10 p-2 text-[11px] text-amber-300">
-          <div className="font-semibold">Warnings ({analysis.warnings.length})</div>
-          <ul className="mt-1 list-disc pl-4">
-            {analysis.warnings.slice(0, 4).map((w, idx) => (
-              <li key={idx}>{w}</li>
-            ))}
-          </ul>
-        </div>
+    <section className="sidebar-report">
+      <ImpactSummary analysis={analysis} onOpenGraph={onOpenGraph} onOpenFile={onOpenFile} />
+      {(!analysis.complete || warnings.length > 0) && (
+        <details className="disclosure">
+          <summary className="warning">
+            <ChevronDown size={16} />
+            <WarningLabel complete={analysis.complete} count={warnings.length} />
+          </summary>
+          <Warnings analysis={analysis} warnings={warnings} onOpenFile={onOpenFile} />
+        </details>
       )}
-
       <ChangedFiles
         analysis={analysis}
         selectedNodeId={selectedNodeId}
+        inline
         onSelectNode={onSelectNode}
         onOpenFile={onOpenFile}
       />
-
-      <AIDiagnosis
-        diagnosis={analysis.aiDiagnosis}
-        enableAIDiagnosis={enableAIDiagnosis}
-        canReviewInWorkspace={analysis.source === "local"}
-        onReviewFix={onReviewFix}
-      />
-
-      <button
-        type="button"
-        onClick={onClear}
-        className="dd-btn-secondary rounded px-3 py-1.5 text-xs"
-      >
-        Clear Results
+      <details className="disclosure">
+        <summary>
+          <ChevronDown size={16} />
+          <Sparkles size={15} />
+          AI diagnosis
+          {!!analysis.aiDiagnosis?.findings.length && (
+            <span className="count">{analysis.aiDiagnosis.findings.length}</span>
+          )}
+        </summary>
+        <AIDiagnosis
+          diagnosis={analysis.aiDiagnosis}
+          enableAIDiagnosis={enableAIDiagnosis}
+          canReviewInWorkspace={analysis.source === "local"}
+          onReviewFix={onReviewFix}
+        />
+      </details>
+      <button className="clear-action" onClick={onClear}>
+        <Trash2 size={14} />
+        Clear results
       </button>
-    </div>
+    </section>
   );
 }

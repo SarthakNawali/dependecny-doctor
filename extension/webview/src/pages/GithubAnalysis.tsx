@@ -16,13 +16,13 @@ export function GithubAnalysis({ state, isAnalyzing, postMessage }: GithubAnalys
   const cloudConnected = state.health.cloud.state === "connected";
   const canAnalyze = Boolean(
     cloudConnected &&
-      gh.auth.status === "authenticated" &&
-      gh.selectedRepository &&
-      gh.selectedPullRequest,
+    gh.auth.status === "authenticated" &&
+    gh.selectedRepository &&
+    gh.selectedPullRequest,
   );
 
   return (
-    <div className="flex flex-col gap-2.5">
+    <div className="setup">
       <GithubConnect
         auth={gh.auth}
         cloudState={state.health.cloud.state}
@@ -59,7 +59,7 @@ export function GithubAnalysis({ state, isAnalyzing, postMessage }: GithubAnalys
           )}
 
           <AnalyzeButton
-            label="Analyze PR"
+            label="Analyze pull request"
             disabled={!canAnalyze}
             isAnalyzing={isAnalyzing}
             onAnalyze={() => postMessage({ type: "analyzePullRequest" })}

@@ -1,0 +1,219 @@
+/* The canvas owns its own area. Toolbar and legend stay readable at every zoom. */
+.graph {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  background: var(--canvas);
+  --dots: color-mix(in srgb, var(--ink) 15%, transparent);
+  --edge: color-mix(in srgb, var(--ink) 57%, var(--canvas));
+  --mask: color-mix(in srgb, var(--canvas) 68%, transparent);
+}
+.graph-controls,
+.graph-legend {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px var(--gutter);
+  background: var(--base);
+}
+.graph-controls {
+  border-bottom: 1px solid var(--line);
+}
+.graph-controls .search {
+  flex: 1 1 170px;
+  max-width: 360px;
+}
+.graph-controls .scope {
+  max-width: min(210px, 100%);
+}
+.graph-controls .dd-input,
+.graph-controls .search {
+  font-size: 0.96rem;
+}
+.graph-controls .icon-action:first-of-type {
+  margin-left: auto;
+}
+.graph-controls select {
+  width: auto;
+}
+.graph-note {
+  font-size: 0.93rem;
+  padding: 8px var(--gutter);
+  color: var(--muted);
+}
+.graph-legend {
+  font-size: 0.929rem;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+  gap: 4px 20px;
+  padding-block: 6px;
+}
+.graph-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.graph-legend i {
+  width: 18px;
+  border-top: 2px dashed;
+}
+.zoom-actions {
+  display: flex;
+  margin-left: auto;
+}
+
+.canvas {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+.canvas .react-flow {
+  --xy-background-color: var(--canvas);
+  --xy-attribution-background-color: var(--canvas);
+  --xy-minimap-background-color: var(--panel);
+}
+.canvas .react-flow__minimap {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  overflow: hidden;
+}
+.canvas .react-flow__attribution a {
+  color: var(--muted);
+  font-size: 12px;
+}
+.canvas .react-flow__minimap {
+  bottom: 14px;
+}
+.canvas .react-flow__node {
+  cursor: pointer;
+  border-radius: 9px;
+}
+.canvas .react-flow__node:active {
+  cursor: grabbing;
+}
+
+.role-modified {
+  --role: var(--accent);
+}
+.role-added {
+  --role: var(--positive);
+}
+.role-removed {
+  --role: var(--negative);
+}
+.role-direct {
+  --role: var(--warning);
+}
+.role-indirect,
+.role-renamed {
+  --role: var(--secondary);
+}
+.role-unaffected {
+  --role: var(--muted);
+}
+.file-node {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 8px 12px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--role) 55%, var(--base));
+  color: var(--ink);
+  background: color-mix(in srgb, var(--role) 4%, var(--panel));
+  line-height: 1.35;
+  transition:
+    background-color 110ms ease-out,
+    border-color 110ms ease-out;
+}
+.file-node .react-flow__handle {
+  background: var(--edge);
+  width: 8px;
+  height: 8px;
+  border-color: var(--panel);
+}
+.file-node[data-selected="true"] .react-flow__handle {
+  background: var(--accent);
+}
+.file-node[data-related="true"],
+.file-node:hover {
+  border-color: var(--role);
+}
+.file-node[data-selected="true"] {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  border-color: var(--panel);
+}
+.node-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 15px;
+}
+.node-title > svg:first-child:not(.negative) {
+  color: var(--role);
+}
+.node-title strong,
+.node-directory {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.node-directory {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.file-node[data-muted="true"] {
+  border-color: var(--line);
+  background: var(--base);
+}
+.file-node[data-muted="true"] .node-title {
+  color: var(--muted);
+}
+.file-node .node-directory {
+  margin-left: 24px;
+}
+@container graph-pane (max-width: 560px) {
+  .graph-controls {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .graph-controls .search {
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .graph-controls .dd-input {
+    flex: 1;
+    min-width: 0;
+  }
+  .graph-controls .scope {
+    max-width: none;
+  }
+  .graph-legend {
+    padding: 4px 12px;
+    gap: 4px 9px;
+  }
+}
+@container graph-pane (max-width: 589px) {
+  .file-node {
+    padding: 6px 9px;
+  }
+  .file-node .node-directory {
+    margin-left: 0;
+  }
+  .node-title {
+    gap: 4px;
+  }
+  .node-title > svg:first-child:not(.negative) {
+    display: none;
+  }
+  .graph-legend > span:nth-last-child(2) {
+    display: none;
+  }
+}

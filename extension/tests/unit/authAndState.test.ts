@@ -105,6 +105,7 @@ describe("AnalysisStateService", () => {
     expect(state.completeAnalysis(first.requestId, vm)).toBe(false);
     expect(state.completeAnalysis(second.requestId, vm)).toBe(true);
     expect(state.getSnapshot().analysisStatus).toBe("success");
+    expect(state.getSnapshot().selectedNodeId).toBe("src/checkout.ts");
 
     // Simulate updated PR commit SHA
     state.setPullRequestsResult([

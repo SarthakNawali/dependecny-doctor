@@ -3,8 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { AIDiagnosis } from "../components/AIDiagnosis";
 import { BackendStatus } from "../components/BackendStatus";
+import { ChangedFiles } from "../components/ChangedFiles";
+import { reportWarnings } from "../components/Warnings";
 import { DependencyGraph } from "../graph/DependencyGraph";
 import { layoutGraph } from "../graph/graphLayout";
+import { graphContext, visibleGraph } from "../graph/graphScope";
 import { AnalysisViewModel, ExtensionStateSnapshot } from "../types";
 
 const SAMPLE_ANALYSIS: AnalysisViewModel = {
@@ -177,13 +180,78 @@ describe("Dependency Doctor Webview UI", () => {
   it("renders sidebar with authenticated GitHub user, risk badge, and impact counts", () => {
     render(<App surfaceOverride="sidebar" initialSnapshot={BASE_SNAPSHOT} />);
 
-    expect(screen.getByText("@SarthakNawali")).toBeInTheDocument();
+    expect(screen.getByText("@SarthakNawali")).not.toBeVisible();
+    fireEvent.click(screen.getByText("Change pull request"));
+    expect(screen.getByText("@SarthakNawali")).toBeVisible();
     expect(screen.getByText("High Risk")).toBeInTheDocument();
+    expect(screen.getByText("4 files affected")).toBeVisible();
     expect(screen.getByText("Open Dependency Graph")).toBeInTheDocument();
-    expect(screen.getByText(/Static dependency analysis is ready/i)).toBeInTheDocument();
+    expect(screen.getByText(/Static dependency analysis is ready/i)).not.toBeVisible();
+    fireEvent.click(screen.getByText("AI diagnosis"));
+    expect(screen.getByText(/Static dependency analysis is ready/i)).toBeVisible();
   });
 
-  it("renders full dashboard and graph filter controls cleanly", () => {
+  it("keeps local analysis disabled in an untrusted workspace", () => {
+    render(
+      <App
+        surfaceOverride="sidebar"
+        initialSnapshot={{
+          ...BASE_SNAPSHOT,
+          mode: "local",
+          analysisStatus: "idle",
+          analysisResult: undefined,
+          trusted: false,
+          selectedWorkspacePath: "/shop",
+          workspaces: [
+            { id: "1", path: "/shop", name: "shop", isGitRepo: true, hasUnsavedFiles: false },
+          ],
+        }}
+      />,
+    );
+    expect(screen.getByText(/Trust this workspace/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Analyze local changes" })).toBeDisabled();
+  });
+
+  it("groups multiple impacts under one file and opens each finding at its own line", () => {
+    const onOpenFile = vi.fn();
+    const impact = SAMPLE_ANALYSIS.impactedFiles[0];
+    const another = {
+      ...impact,
+      source: "src/other.ts",
+      chain: [impact.path, "src/other.ts"],
+      evidence: [{ ...impact.evidence[0], line: 9, message: "Another removed field" }],
+    };
+    render(
+      <ChangedFiles
+        analysis={{ ...SAMPLE_ANALYSIS, impactedFiles: [impact, another] }}
+        selectedNodeId={impact.path}
+        inline
+        onSelectNode={vi.fn()}
+        onOpenFile={onOpenFile}
+      />,
+    );
+    const row = screen.getByRole("button", { name: /checkout.ts Line 3/ });
+    expect(row).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(row);
+    expect(screen.getByText("From src/auth.ts")).toBeVisible();
+    expect(screen.getByText("From src/other.ts")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /Another removed field/ }));
+    expect(onOpenFile).toHaveBeenCalledWith(impact.path, 9);
+    fireEvent.click(row);
+    expect(screen.queryByText("From src/auth.ts")).toBeNull();
+  });
+
+  it("keeps the line and file when an issue also appears in the warning list", () => {
+    const issue = { code: "parse_error", message: "Failed to parse", path: "src/auth.ts", line: 8 };
+    const warnings = reportWarnings({
+      ...SAMPLE_ANALYSIS,
+      issues: [issue],
+      warnings: [issue.message, "Snapshot truncated", "Snapshot truncated"],
+    });
+    expect(warnings).toEqual([issue, { code: "snapshot", message: "Snapshot truncated" }]);
+  });
+
+  it("starts with connections and can show all files, filter impacts and reset an empty search", () => {
     const onSelect = vi.fn();
     render(
       <DependencyGraph
@@ -194,9 +262,33 @@ describe("Dependency Doctor Webview UI", () => {
       />,
     );
 
-    expect(screen.getByText("Showing 3 of 3 files • 1 of 1 edges")).toBeInTheDocument();
-    fireEvent.click(screen.getByLabelText("Show unaffected"));
-    expect(screen.getByText("Showing 2 of 3 files • 1 of 1 edges")).toBeInTheDocument();
+    const scope = screen.getByLabelText("Filter by impact");
+    expect(scope).toHaveValue("near");
+    expect(screen.getByText("2 of 3 files")).toBeVisible();
+    fireEvent.change(scope, { target: { value: "all" } });
+    expect(screen.getByText("3 of 3 files")).toBeVisible();
+    fireEvent.change(scope, { target: { value: "affected" } });
+    expect(screen.getByText("2 of 3 files")).toBeVisible();
+    fireEvent.change(screen.getByLabelText("Filter graph nodes"), { target: { value: "nothing" } });
+    expect(screen.getByText("No matching files")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Show all files" }));
+    expect(scope).toHaveValue("all");
+    expect(screen.getByText("3 of 3 files")).toBeVisible();
+    expect(onSelect).toHaveBeenCalledWith(undefined);
+  });
+
+  it("shows a missing module on the graph only when supported by evidence", () => {
+    const impact = SAMPLE_ANALYSIS.impactedFiles[0];
+    const missing = {
+      ...impact,
+      evidence: [{ code: "missing_module" as const, line: 2, message: "Missing file" }],
+    };
+    const analysis = { ...SAMPLE_ANALYSIS, edges: [], impactedFiles: [missing, missing] };
+    const graph = visibleGraph(analysis, graphContext(analysis), "near", impact.path, "");
+    expect(graph.edges).toHaveLength(1);
+    expect(graph.edges[0]).toMatchObject({ source: impact.path, target: impact.source, broken: true });
+    expect(graphContext({ ...analysis, impactedFiles: [impact] }).edges).toHaveLength(0);
+    expect(analysis.edges).toHaveLength(0);
   });
 
   it("arranges disconnected nodes in a multi-column grid instead of a single vertical column", () => {
@@ -244,17 +336,49 @@ describe("Dependency Doctor Webview UI", () => {
       inCycle: false,
     }));
     const fourEdges = [
-      { id: "checkout->auth", source: "src/checkout.ts", target: "src/auth.ts", symbols: ["getUser"], importCount: 1, isCycleEdge: false },
-      { id: "profile->auth", source: "src/profile.ts", target: "src/auth.ts", symbols: ["getUser"], importCount: 1, isCycleEdge: false },
-      { id: "orders->checkout", source: "src/orders.ts", target: "src/checkout.ts", symbols: ["checkoutTotal"], importCount: 1, isCycleEdge: false },
-      { id: "dashboard->profile", source: "src/dashboard.ts", target: "src/profile.ts", symbols: ["loadProfile"], importCount: 1, isCycleEdge: false },
+      {
+        id: "checkout->auth",
+        source: "src/checkout.ts",
+        target: "src/auth.ts",
+        symbols: ["getUser"],
+        importCount: 1,
+        isCycleEdge: false,
+      },
+      {
+        id: "profile->auth",
+        source: "src/profile.ts",
+        target: "src/auth.ts",
+        symbols: ["getUser"],
+        importCount: 1,
+        isCycleEdge: false,
+      },
+      {
+        id: "orders->checkout",
+        source: "src/orders.ts",
+        target: "src/checkout.ts",
+        symbols: ["checkoutTotal"],
+        importCount: 1,
+        isCycleEdge: false,
+      },
+      {
+        id: "dashboard->profile",
+        source: "src/dashboard.ts",
+        target: "src/profile.ts",
+        symbols: ["loadProfile"],
+        importCount: 1,
+        isCycleEdge: false,
+      },
     ];
 
     const laidOut = layoutGraph(sixNodes, fourEdges, "hierarchical", "src/checkout.ts");
     expect(laidOut.flowNodes).toHaveLength(6);
     expect(laidOut.flowEdges).toHaveLength(4);
-    expect(laidOut.flowNodes.find((n) => n.id === "src/auth.ts")?.data.relationToSelected).toBe("dependency");
-    expect(laidOut.flowNodes.find((n) => n.id === "src/orders.ts")?.data.relationToSelected).toBe("dependent");
+    expect(laidOut.flowNodes.find((n) => n.id === "src/auth.ts")?.data.relationToSelected).toBe(
+      "dependency",
+    );
+    expect(laidOut.flowNodes.find((n) => n.id === "src/orders.ts")?.data.relationToSelected).toBe(
+      "dependent",
+    );
 
     render(
       <DependencyGraph
@@ -263,15 +387,27 @@ describe("Dependency Doctor Webview UI", () => {
         onSelectNode={vi.fn()}
       />,
     );
-    expect(
-      screen.getByText(/No local TypeScript\/JavaScript import edges were resolved/i),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/No imports between the visible files/i)).toBeInTheDocument();
   });
 
   it("handles cyclic graphs in layoutGraph without errors", () => {
     const cyclicEdges = [
-      { id: "a->b", source: "src/auth.ts", target: "src/checkout.ts", symbols: [], importCount: 1, isCycleEdge: true },
-      { id: "b->a", source: "src/checkout.ts", target: "src/auth.ts", symbols: [], importCount: 1, isCycleEdge: true },
+      {
+        id: "a->b",
+        source: "src/auth.ts",
+        target: "src/checkout.ts",
+        symbols: [],
+        importCount: 1,
+        isCycleEdge: true,
+      },
+      {
+        id: "b->a",
+        source: "src/checkout.ts",
+        target: "src/auth.ts",
+        symbols: [],
+        importCount: 1,
+        isCycleEdge: true,
+      },
     ];
     const hierarchical = layoutGraph(SAMPLE_ANALYSIS.nodes, cyclicEdges, "hierarchical", "src/auth.ts");
     const radial = layoutGraph(SAMPLE_ANALYSIS.nodes, cyclicEdges, "radial", "src/auth.ts");
@@ -298,7 +434,12 @@ describe("Dependency Doctor Webview UI", () => {
       <BackendStatus
         health={{
           local: { state: "connecting", url: "http://127.0.0.1:8000" },
-          cloud: { state: "connected", url: "http://127.0.0.1:8001", service: "cloud", version: "0.1.0" },
+          cloud: {
+            state: "connected",
+            url: "http://127.0.0.1:8001",
+            service: "cloud",
+            version: "0.1.0",
+          },
         }}
         onRefresh={onRefresh}
       />,
@@ -310,7 +451,12 @@ describe("Dependency Doctor Webview UI", () => {
     rerender(
       <BackendStatus
         health={{
-          local: { state: "connected", url: "http://127.0.0.1:8000", service: "local", version: "1.0.0" },
+          local: {
+            state: "connected",
+            url: "http://127.0.0.1:8000",
+            service: "local",
+            version: "1.0.0",
+          },
           cloud: { state: "unavailable", url: "http://127.0.0.1:8001", detail: "ECONNREFUSED" },
         }}
         onRefresh={onRefresh}

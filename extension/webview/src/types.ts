@@ -175,6 +175,7 @@ export interface NormalizedGraphNode {
 }
 
 export interface NormalizedGraphEdge {
+  broken?: boolean;
   id: string;
   source: string;
   target: string;

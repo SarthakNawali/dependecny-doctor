@@ -11,7 +11,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 from cloud.config import Settings, clear_settings_cache
 
-
+        
 def generate_test_rsa_keypair() -> tuple[str, str]:
     """Generate an ephemeral 2048-bit RSA private/public PEM pair for unit tests."""
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)

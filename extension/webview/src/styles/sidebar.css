@@ -1,0 +1,184 @@
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 14px 14px;
+  overflow-wrap: anywhere;
+}
+.mode-selector {
+  display: flex;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 12px;
+}
+.mode-selector button {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 10px 0;
+  border-bottom: 2px solid transparent;
+  font-weight: 550;
+  color: var(--muted);
+}
+.mode-selector button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+.mode-selector button:hover {
+  background: var(--hover);
+}
+.sidebar .setup,
+.sidebar .field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.sidebar .setup {
+  gap: 16px;
+  padding-bottom: 17px;
+}
+.sidebar .field {
+  gap: 6px;
+}
+.sidebar .action {
+  width: 100%;
+  min-height: 35px;
+}
+.sidebar .notice {
+  margin-bottom: 12px;
+}
+.sidebar .services {
+  border-top: 1px solid var(--line);
+  justify-content: space-between;
+  padding-top: 8px;
+}
+.sidebar .source-actions {
+  position: relative;
+}
+.sidebar .source-actions > button {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+.sidebar .source-actions > details > summary {
+  min-height: 30px;
+  margin-right: 86px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.sidebar .source-actions > details > summary:hover {
+  color: var(--accent);
+}
+.source-actions .setup {
+  margin-top: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.sidebar .impact {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 14px 0 16px;
+}
+.sidebar .impact p {
+  margin: 0;
+}
+.sidebar .impact .action {
+  margin-top: 5px;
+}
+.sidebar .impact-line {
+  font-size: 0.93rem;
+  column-gap: 10px;
+}
+.sidebar .impact-line > strong {
+  width: 100%;
+}
+.sidebar .impact-line time {
+  margin-left: 0;
+}
+.sidebar .impact-line time strong {
+  color: var(--warning);
+}
+.sidebar .report-title {
+  gap: 8px;
+  justify-content: space-between;
+  flex-basis: auto;
+}
+.sidebar .report-title h1 {
+  font-size: 1.16rem;
+  gap: 6px;
+}
+.sidebar .report-title h1 span {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.sidebar .file-list {
+  padding-block: 8px;
+}
+.sidebar .file-list > .search {
+  margin-bottom: 6px;
+}
+.sidebar .file-pick {
+  min-height: 34px;
+  gap: 6px;
+}
+.sidebar .file-row {
+  padding-right: 0;
+}
+.sidebar .file-details {
+  padding: 6px 8px 12px;
+}
+.sidebar .file-details .detail-block {
+  padding-block: 10px;
+}
+.sidebar .disclosure + .disclosure {
+  margin-top: 0;
+}
+.sidebar-report > .disclosure {
+  border-block-start: 1px solid var(--line);
+}
+.sidebar-report > .disclosure > section,
+.sidebar-report .ai-note {
+  margin-bottom: 14px;
+}
+.sidebar .clear-action {
+  margin: 8px auto 12px;
+  display: flex;
+}
+.repo-info {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: 0.94rem;
+}
+.compact-select {
+  height: 30px;
+  width: auto;
+  font-weight: 400;
+}
+@media (max-width: 285px) {
+  .sidebar {
+    padding-inline: 9px;
+  }
+  .sidebar .file-pick .file-tag {
+    display: none;
+  }
+  .sidebar .file-pick .negative ~ .file-tag {
+    display: inline;
+  }
+  .sidebar .services {
+    gap: 4px;
+  }
+  .sidebar .service-status {
+    flex-wrap: wrap;
+    max-width: 70px;
+  }
+}
+@media (max-width: 255px) {
+  .sidebar .source-actions > details > summary {
+    margin-right: 0;
+  }
+  .sidebar .source-actions > button {
+    position: static;
+  }
+}

@@ -15,46 +15,37 @@ function describeHealthState(serviceHealth: BackendServiceHealth): {
     case "connected":
       return {
         label: "Online",
-        dotClass: "bg-emerald-400",
+        dotClass: "positive",
         title: `${serviceHealth.service ?? "Backend"} v${serviceHealth.version ?? "?"} (${serviceHealth.url})`,
       };
     case "connecting":
     case "disconnected":
       return {
         label: "Checking",
-        dotClass: "bg-amber-400 animate-pulse",
+        dotClass: "warning",
         title: `Checking ${serviceHealth.url}/health...`,
       };
     case "error":
       return {
         label: "Error",
-        dotClass: "bg-red-400",
+        dotClass: "negative",
         title: `${serviceHealth.url}: ${serviceHealth.detail ?? "Health check error"}`,
       };
     case "unavailable":
     default:
       return {
         label: "Offline",
-        dotClass: "bg-red-400",
+        dotClass: "negative",
         title: `${serviceHealth.url}: ${serviceHealth.detail ?? "Service unreachable"}`,
       };
   }
 }
 
-function BackendPill({
-  name,
-  health,
-}: {
-  name: string;
-  health: BackendServiceHealth;
-}) {
+function ServiceStatus({ name, health }: { name: string; health: BackendServiceHealth }) {
   const info = describeHealthState(health);
   return (
-    <span
-      className="inline-flex items-center gap-1 rounded border border-current/15 px-1.5 py-0.5 text-[10px]"
-      title={info.title}
-    >
-      <span className={`h-1.5 w-1.5 rounded-full ${info.dotClass}`} />
+    <span className="service-status" title={info.title}>
+      <span className={`status-dot ${info.dotClass}`} />
       <span>{name}:</span>
       <span className="font-medium">{info.label}</span>
     </span>
@@ -62,22 +53,21 @@ function BackendPill({
 }
 
 export function BackendStatus({ health, onRefresh }: BackendStatusProps) {
-  const isChecking =
-    health.local.state === "connecting" || health.cloud.state === "connecting";
+  const isChecking = health.local.state === "connecting" || health.cloud.state === "connecting";
 
   return (
-    <div className="flex items-center gap-1.5" aria-label="Backend connection status">
-      <BackendPill name="Local" health={health.local} />
-      <BackendPill name="Cloud" health={health.cloud} />
+    <div className="services" aria-label="Backend connection status">
+      <ServiceStatus name="Local" health={health.local} />
+      <ServiceStatus name="Cloud" health={health.cloud} />
       <button
         type="button"
         onClick={onRefresh}
         disabled={isChecking}
         title="Recheck backend health"
         aria-label="Recheck backend health"
-        className="dd-btn-secondary rounded p-1 disabled:opacity-50"
+        className="icon-action"
       >
-        <RefreshCw className={`h-3 w-3 ${isChecking ? "animate-spin" : ""}`} />
+        <RefreshCw className={`h-4 w-4 ${isChecking ? "animate-spin" : ""}`} />
       </button>
     </div>
   );

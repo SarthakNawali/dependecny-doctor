@@ -5,76 +5,265 @@
 @tailwind utilities;
 
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
+  font-family: var(--vscode-font-family, system-ui, sans-serif);
+  font-size: max(13px, var(--vscode-font-size, 14px));
+  line-height: 1.5;
 }
-
+body {
+  --base: var(--vscode-editor-background, #1e1e1e);
+  --panel: var(--vscode-editorWidget-background, #252526);
+  --ink: var(--vscode-editor-foreground, #dfdfdf);
+  --muted: var(--vscode-descriptionForeground, #b5b5b5);
+  --canvas: color-mix(in srgb, var(--base) 75%, #101113);
+  --line: var(--vscode-contrastBorder, var(--vscode-panel-border, #414143));
+  --hover: var(--vscode-list-hoverBackground, #ffffff10);
+  --selection: color-mix(in srgb, var(--accent) 12%, transparent);
+  --accent: var(--vscode-textLink-foreground, #69bafa);
+  --positive: var(--vscode-testing-iconPassed, #72cf9d);
+  --negative: var(--vscode-errorForeground, #ff8f86);
+  --warning: var(--vscode-editorWarning-foreground, #eac071);
+  --secondary: var(--vscode-symbolIcon-classForeground, #c6adf0);
+  --focus: var(--vscode-focusBorder, #68b9ff);
+  color: var(--ink);
+  background: var(--base);
+  font-variant-numeric: tabular-nums;
+  scrollbar-color: var(--vscode-scrollbarSlider-background, #8887) transparent;
+}
+body:is(.vscode-light, .vscode-high-contrast-light) {
+  color-scheme: light;
+  --base: var(--vscode-editor-background, #fff);
+  --panel: var(--vscode-editorWidget-background, #f4f4f4);
+  --ink: var(--vscode-editor-foreground, #252526);
+  --muted: var(--vscode-descriptionForeground, #555);
+  --line: var(--vscode-contrastBorder, var(--vscode-panel-border, #dadada));
+  --accent: var(--vscode-textLink-foreground, #005fb8);
+  --focus: var(--vscode-focusBorder, #0066b8);
+  --canvas: color-mix(in srgb, var(--base) 94%, #7796ab);
+  --positive: #167242;
+  --negative: #ad302c;
+  --warning: #875300;
+  --secondary: #64469b;
+  --hover: var(--vscode-list-hoverBackground, #00000009);
+}
+body[data-surface="sidebar"] {
+  --base: var(--vscode-sideBar-background, var(--vscode-editor-background, #222223));
+  --ink: var(
+    --vscode-sideBar-foreground,
+    var(--vscode-foreground, var(--vscode-editor-foreground, #dedede))
+  );
+}
+body[data-surface="sidebar"]:is(.vscode-light, .vscode-high-contrast-light) {
+  --base: var(--vscode-sideBar-background, var(--vscode-editor-background, #f3f3f3));
+  --ink: var(
+    --vscode-sideBar-foreground,
+    var(--vscode-foreground, var(--vscode-editor-foreground, #303030))
+  );
+}
 html,
 body,
 #root {
   height: 100%;
   margin: 0;
   padding: 0;
-  background-color: var(--vscode-editor-background, #1e1e1e);
-  color: var(--vscode-editor-foreground, #cccccc);
-  font-family: var(--vscode-font-family, system-ui, -apple-system, sans-serif);
-  font-size: var(--vscode-font-size, 13px);
 }
-
-body[data-surface="sidebar"] {
-  background-color: var(--vscode-sideBar-background, var(--vscode-editor-background, #1e1e1e));
+::selection {
+  background: var(--vscode-editor-selectionBackground, #3579bd75);
 }
-
-.dd-card {
-  background-color: var(--vscode-editorWidget-background, rgba(127, 127, 127, 0.08));
-  border: 1px solid var(--vscode-panel-border, rgba(127, 127, 127, 0.25));
+h1,
+h2,
+h3,
+strong {
+  font-weight: 600;
 }
-
+h1 {
+  font-size: 1.32rem;
+  line-height: 1.35;
+}
+h2 {
+  font-size: 1.15rem;
+}
+svg {
+  flex-shrink: 0;
+}
+.muted {
+  color: var(--muted);
+}
+.accent {
+  color: var(--accent);
+}
+.negative {
+  color: var(--negative);
+}
+.positive {
+  color: var(--positive);
+}
+.warning {
+  color: var(--warning);
+}
+button,
+summary {
+  cursor: pointer;
+}
+button {
+  transition:
+    background-color 0.12s ease-out,
+    color 0.12s ease-out;
+}
+button:active:not(:disabled) {
+  filter: brightness(0.92);
+}
+button:disabled,
+select:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+:focus-visible,
+.react-flow__node:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
 .dd-input {
-  background-color: var(--vscode-input-background, rgba(127, 127, 127, 0.14));
-  color: var(--vscode-input-foreground, inherit);
-  border: 1px solid var(--vscode-input-border, rgba(127, 127, 127, 0.3));
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  padding: 4px 8px;
+  background-color: var(--vscode-input-background, #ffffff0c);
+  color: var(--vscode-input-foreground, var(--ink));
+  border-radius: 4px;
+  border: 1px solid var(--vscode-input-border, color-mix(in srgb, var(--ink) 30%, transparent));
+  caret-color: var(--accent);
 }
-
+.dd-input:hover:not(:disabled) {
+  border-color: var(--muted);
+}
 .dd-input:focus {
-  outline: 1px solid var(--vscode-focusBorder, #007fd4);
-  outline-offset: -1px;
+  border-color: var(--focus);
+  outline: 1px solid var(--focus);
+  outline-offset: 0;
 }
-
+.dd-input::placeholder {
+  color: var(--muted);
+}
+select option {
+  background: var(--panel);
+  color: var(--ink);
+}
+.search {
+  display: flex;
+  align-items: center;
+  position: relative;
+  min-width: 0;
+}
+.search > svg {
+  position: absolute;
+  left: 10px;
+  pointer-events: none;
+  color: var(--muted);
+}
+.search .dd-input {
+  padding-left: 32px;
+}
+.action,
+.icon-action,
+.text-action,
+.clear-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 30px;
+  line-height: 1.35;
+}
+.action {
+  padding: 7px 12px;
+  border-radius: 4px;
+  font-weight: 550;
+}
+.icon-action {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  color: var(--muted);
+  border-radius: 4px;
+}
+.icon-action:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--hover);
+}
+.icon-action[aria-pressed="true"] {
+  background: var(--selection);
+  color: var(--accent);
+}
+.text-action {
+  color: var(--accent);
+}
+.clear-action {
+  color: var(--muted);
+}
+.text-action:hover,
+.clear-action:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .dd-btn-primary {
-  background-color: var(--vscode-button-background, #0e639c);
-  color: var(--vscode-button-foreground, #ffffff);
+  background: var(--vscode-button-background, #0e639c);
+  color: var(--vscode-button-foreground, white);
 }
-
 .dd-btn-primary:hover:not(:disabled) {
-  background-color: var(--vscode-button-hoverBackground, #1177bb);
+  background: var(--vscode-button-hoverBackground, #1177bb);
 }
-
 .dd-btn-secondary {
-  background-color: var(--vscode-button-secondaryBackground, rgba(127, 127, 127, 0.22));
-  color: var(--vscode-button-secondaryForeground, inherit);
+  background: var(--vscode-button-secondaryBackground, #8883);
+  color: var(--vscode-button-secondaryForeground, var(--ink));
 }
-
 .dd-btn-secondary:hover:not(:disabled) {
-  background-color: var(--vscode-button-secondaryHoverBackground, rgba(127, 127, 127, 0.32));
+  background: var(--vscode-button-secondaryHoverBackground, #8885);
 }
-
-.react-flow__controls {
-  border: 1px solid var(--vscode-panel-border, rgba(127, 127, 127, 0.35)) !important;
-  box-shadow: none !important;
+.notice {
+  display: flex;
+  gap: 9px;
+  align-items: baseline;
+  overflow-wrap: anywhere;
 }
-
-.react-flow__controls-button {
-  background: var(--vscode-editorWidget-background, #252526) !important;
-  color: var(--vscode-editor-foreground, #cccccc) !important;
-  border-bottom: 1px solid var(--vscode-panel-border, rgba(127, 127, 127, 0.3)) !important;
-  fill: currentColor !important;
+.notice > svg {
+  align-self: flex-start;
+  margin-top: 3px;
 }
-
-.react-flow__controls-button:hover {
-  background: var(--vscode-list-hoverBackground, rgba(127, 127, 127, 0.2)) !important;
+.command {
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 0.96rem;
+  background: var(--vscode-textCodeBlock-background, var(--hover));
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 10px;
+  display: block;
+  margin-block: 8px;
+  user-select: text;
 }
-
-.react-flow__minimap {
-  background-color: var(--vscode-editorWidget-background, #18181b) !important;
-  border-radius: 6px;
+.ai-note p,
+.suggestions p {
+  margin-top: 6px;
+}
+.suggestions h3 {
+  margin-top: 16px;
+}
+.suggestions details {
+  padding-bottom: 16px;
+}
+.suggestions .action {
+  margin-top: 12px;
+}
+.ai-note,
+.suggestions {
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
 }

@@ -1,72 +1,71 @@
-import { AlertTriangle, Network } from "lucide-react";
+import { ExternalLink, FolderGit2, GitPullRequest, Network } from "lucide-react";
 import { AnalysisViewModel } from "../types";
 import { RiskBadge } from "./RiskBadge";
+
+export function ReportTitle({ analysis }: { analysis: AnalysisViewModel }) {
+  const Icon = analysis.source === "github" ? GitPullRequest : FolderGit2;
+  return (
+    <div className="report-title">
+      <h1 title={analysis.pullRequestTitle || analysis.repository}>
+        <Icon
+          size={19}
+          aria-label={analysis.source === "github" ? "GitHub pull request" : "Local repository"}
+        />
+        <span>
+          {analysis.repository}
+          {analysis.pullRequestNumber ? ` #${analysis.pullRequestNumber}` : ""}
+        </span>
+      </h1>
+      <RiskBadge risk={analysis.riskLevel} />
+    </div>
+  );
+}
 
 interface ImpactSummaryProps {
   analysis: AnalysisViewModel;
   onOpenGraph?: () => void;
-  showGraphButton?: boolean;
+  onOpenFile: (path: string, line?: number) => void;
 }
 
-export function ImpactSummary({
-  analysis,
-  onOpenGraph,
-  showGraphButton = true,
-}: ImpactSummaryProps) {
+export function ImpactSummary({ analysis, onOpenGraph, onOpenFile }: ImpactSummaryProps) {
+  const finding = analysis.impactedFiles.find((impact) => impact.evidence.length);
+  const evidence = finding?.evidence[0];
+  const updated = new Date(analysis.analyzedAt);
   return (
-    <div className="dd-card flex flex-col gap-2.5 rounded-md p-3 text-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
-          <div className="truncate font-semibold">
-            {analysis.repository}
-            {analysis.pullRequestNumber ? ` #${analysis.pullRequestNumber}` : ""}
-          </div>
-          <div className="text-[10px] opacity-70">
-            Analyzed {new Date(analysis.analyzedAt).toLocaleTimeString()}
-            {analysis.stale ? " • May be stale" : ""}
-          </div>
-        </div>
-        <RiskBadge risk={analysis.riskLevel} />
+    <section className="impact" aria-label="Analysis summary">
+      {onOpenGraph && <ReportTitle analysis={analysis} />}
+      <div className="impact-line">
+        <strong>
+          {analysis.blastRadius} {analysis.blastRadius === 1 ? "file" : "files"} affected
+        </strong>
+        <span>{analysis.directFiles.length} direct</span>
+        <span>{analysis.indirectFiles.length} indirect</span>
+        <span>{analysis.changedFiles.length} changed</span>
+        <time dateTime={analysis.analyzedAt} title={updated.toLocaleString()}>
+          {analysis.stale && <strong className="warning">Out of date · </strong>}
+          Updated {updated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+        </time>
       </div>
-
-      <p className="text-[11px] leading-snug opacity-85">{analysis.riskReason}</p>
-
-      {!analysis.complete && (
-        <div className="flex items-start gap-1.5 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-[11px] text-amber-300">
-          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>Snapshot or parse coverage was marked incomplete. Review warnings below.</span>
-        </div>
+      {finding && evidence ? (
+        <p className="impact-reason" title={analysis.riskReason}>
+          <button
+            className="text-action"
+            onClick={() => onOpenFile(finding.path, evidence.line)}
+            title={`Open ${finding.path} at line ${evidence.line}`}
+          >
+            {finding.path.split("/").pop()}:{evidence.line}
+            <ExternalLink size={13} />
+          </button>{" "}
+          {evidence.message}
+        </p>
+      ) : (
+        <p>{analysis.riskReason}</p>
       )}
-
-      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-        <div className="rounded border border-current/15 p-2">
-          <div className="text-[10px] opacity-70">Changed</div>
-          <div className="text-sm font-semibold">{analysis.changedFiles.length}</div>
-        </div>
-        <div className="rounded border border-current/15 p-2">
-          <div className="text-[10px] opacity-70">Direct Impact</div>
-          <div className="text-sm font-semibold text-orange-400">{analysis.directFiles.length}</div>
-        </div>
-        <div className="rounded border border-current/15 p-2">
-          <div className="text-[10px] opacity-70">Indirect Impact</div>
-          <div className="text-sm font-semibold text-amber-300">{analysis.indirectFiles.length}</div>
-        </div>
-        <div className="rounded border border-current/15 p-2">
-          <div className="text-[10px] opacity-70">Blast Radius</div>
-          <div className="text-sm font-semibold">{analysis.blastRadius}</div>
-        </div>
-      </div>
-
-      {showGraphButton && onOpenGraph && (
-        <button
-          type="button"
-          onClick={onOpenGraph}
-          className="dd-btn-secondary flex w-full items-center justify-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium"
-        >
-          <Network className="h-3.5 w-3.5" />
-          <span>Open Dependency Graph</span>
+      {onOpenGraph && (
+        <button className="action dd-btn-primary" onClick={onOpenGraph}>
+          <Network size={16} /> Open Dependency Graph
         </button>
       )}
-    </div>
+    </section>
   );
 }
