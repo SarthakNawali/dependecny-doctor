@@ -1,0 +1,62 @@
+# Version control & editor metadata
+.git/
+.gitignore
+.github/
+.vscode/
+
+# Virtual environments & package stores
+.venv/
+venv/
+env/
+node_modules/
+**/node_modules/
+
+# Python caches & coverage artifacts
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Environment files & secrets (injected at runtime only, never baked into images)
+.env
+.env.*
+cloud/.env
+cloud/.env.*
+!*.env.example
+*.pem
+*.key
+secrets/
+.aws/
+
+# Non-cloud workspaces, VS Code extension & build outputs
+extension/
+webview/
+*.vsix
+demo-repository/
+infrastructure/
+
+# Development, docs & test suites
+tests/
+docs/
+scripts/
+*.log
+*.tmp
+tmp/
+temp/
+
+# Container & proxy configuration files
+Dockerfile
+.dockerignore
+docker-compose*.yml
+Caddyfile
+caddy_data/
+caddy_config/
+README.md
+LICENSE
+pyproject.toml
+package-lock.json
+requirements-dev.txt

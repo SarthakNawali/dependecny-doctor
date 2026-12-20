@@ -10,7 +10,11 @@ cloud/.env
 !cloud/.env.example
 *.pem
 *.key
+secrets/
+*.vsix
 node_modules/
+caddy_data/
+caddy_config/
 
 .ruff_cache/
 .coverage

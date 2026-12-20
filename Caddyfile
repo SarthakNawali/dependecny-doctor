@@ -1,0 +1,49 @@
+{
+	# Production reverse proxy configuration for Dependency Doctor Cloud API
+	# Set PUBLIC_DOMAIN in environment / .env before starting Docker Compose.
+	admin off
+}
+
+{$PUBLIC_DOMAIN} {
+	encode gzip zstd
+
+	# Redact sensitive auth headers and omit query parameters (OAuth code/state) from access logs
+	log {
+		output stdout
+		format filter {
+			request>headers>Authorization delete
+			request>headers>Cookie delete
+			request>uri query {
+				delete code
+				delete state
+				delete installation_id
+			}
+			resp_headers>Set-Cookie delete
+		}
+	}
+
+	# Enforce bounded request payload sizes compatible with MAX_REPOSITORY_SIZE_MB=50
+	request_body {
+		max_size 64MB
+	}
+
+	# Baseline HTTP security headers
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	reverse_proxy cloud:8001 {
+		header_up Host {host}
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+		transport http {
+			dial_timeout 10s
+			response_header_timeout 120s
+		}
+	}
+}

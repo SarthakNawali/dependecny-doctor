@@ -74,6 +74,7 @@ class ServiceContainer:
             settings=cfg,
             validator=snapshot_validator,
             transport=engine_transport,
+            use_in_process=cfg.ANALYSIS_IN_PROCESS,
         )
         session_manager = SessionManager(session_expiry_minutes=cfg.SESSION_EXPIRY_MINUTES)
         oauth_service = GitHubOAuthService(
